@@ -2,17 +2,33 @@ import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import i18n from "../utils/i18n";
+
+// Libellé et icône du badge pour chaque abonnement enregistré dans profiles.abonnement.
+// Toute autre valeur (inconnue, libellé de boost...) n'affiche aucun badge.
+const BADGES = {
+  vente: { label: () => i18n.t("sale"), icon: "star" },
+  saillie: { label: () => i18n.t("stud"), icon: "star" },
+  essentiel: { label: () => i18n.t("essential"), icon: "star" },
+  premium: { label: () => "PREMIUM", icon: "crown" },
+  pro: { label: () => "PRO", icon: "star" },
+  pro_plus: { label: () => "PRO+", icon: "crown" },
+  "premium+": { label: () => "PREMIUM+", icon: "crown" }, // ancienne valeur
+};
 
 export default function PremiumBadge({ abonnement, size = "small" }) {
-  // Si pas premium, ne rien afficher
-  if (!abonnement || abonnement === "gratuit") {
+  // Si pas d'abonnement payant connu, ne rien afficher
+  const badge = abonnement ? BADGES[abonnement] : null;
+  if (!badge) {
     return null;
   }
 
-  // Déterminer le style selon l'abonnement
-  const isPremiumPlus = abonnement === "premium+";
-  const icon = isPremiumPlus ? "crown" : "star";
-  const label = isPremiumPlus ? "PREMIUM+" : "PRO";
+  // Ancien calcul (avant 25.11.2026) : tout abonnement non gratuit affichait "PRO"
+  // const isPremiumPlus = abonnement === "premium+";
+  // const icon = isPremiumPlus ? "crown" : "star";
+  // const label = isPremiumPlus ? "PREMIUM+" : "PRO";
+  const icon = badge.icon;
+  const label = String(badge.label()).toUpperCase();
 
   // Tailles selon le paramètre
   const sizes = {
@@ -43,7 +59,7 @@ export default function PremiumBadge({ abonnement, size = "small" }) {
       end={{ x: 1, y: 1 }}
     >
       <MaterialCommunityIcons name={icon} size={currentSize.icon} color="#FFF" />
-      <Text style={[styles.badgeText, { fontSize: currentSize.text }]}>
+      <Text style={[styles.badgeText, { fontSize: currentSize.text }]} numberOfLines={1}>
         {label}
       </Text>
     </LinearGradient>

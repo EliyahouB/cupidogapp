@@ -23,6 +23,7 @@ import { doc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { getReferralByCode, useReferralCode } from "../../utils/referral";
 import i18n from "../../utils/i18n";
+import { setPendingRoute } from "../../utils/pendingNavigation";
 
 export default function OnboardingProfile({ navigation, route }) {
   const { userType, providerType } = route.params || {};
@@ -75,7 +76,7 @@ export default function OnboardingProfile({ navigation, route }) {
 
   const purposeOptions = [
     { id: "rencontre", label: i18n.t("park_meetups"), icon: "dog-side" },
-    { id: "saillie", label: i18n.t("breeding"), icon: "heart-multiple" },
+    { id: "saillie", label: i18n.t("stud"), icon: "heart-multiple" }, // avant : i18n.t("breeding") (« Élevage »)
     { id: "achat", label: i18n.t("buy_dog"), icon: "cart" },
     { id: "vente", label: i18n.t("sell_dog"), icon: "tag" },
     { id: "tout", label: i18n.t("all_of_above"), icon: "all-inclusive" },
@@ -205,7 +206,11 @@ export default function OnboardingProfile({ navigation, route }) {
     return age;
   };
 
-  const goToHome = async () => {
+  // Fin de l'onboarding : une fois onboardingCompleted enregistré, App.js affiche lui-même
+  // l'accueil (changement de navigation). On ne fait plus de navigation.reset à ce moment-là,
+  // sinon il s'exécute sur l'ancienne navigation et laisse un écran vide.
+  // Si l'enregistrement échoue, on garde l'ancien comportement (reset dans la navigation actuelle).
+  const finishOnboarding = async (fallbackRoutes, index) => {
     setShowDogModal(false);
     try {
       await updateDoc(doc(db, "profiles", auth.currentUser.uid), {
@@ -213,29 +218,20 @@ export default function OnboardingProfile({ navigation, route }) {
       });
     } catch (e) {
       console.log("Erreur update onboarding:", e);
+      setPendingRoute(null);
+      navigation.reset({ index, routes: fallbackRoutes });
     }
-    navigation.reset({
-      index: 0,
-      routes: [{ name: "Home" }],
-    });
+  };
+
+  const goToHome = async () => {
+    setPendingRoute(null);
+    await finishOnboarding([{ name: "Home" }], 0);
   };
 
   const goToAddDog = async () => {
-    setShowDogModal(false);
-    try {
-      await updateDoc(doc(db, "profiles", auth.currentUser.uid), {
-        onboardingCompleted: true,
-      });
-    } catch (e) {
-      console.log("Erreur update onboarding:", e);
-    }
-    navigation.reset({
-      index: 1,
-      routes: [
-        { name: "Home" },
-        { name: "AjouterChien" },
-      ],
-    });
+    // Home ouvrira AjouterChien dès qu'il sera affiché
+    setPendingRoute("AjouterChien");
+    await finishOnboarding([{ name: "Home" }, { name: "AjouterChien" }], 1);
   };
 
   const handleComplete = async () => {

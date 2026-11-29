@@ -15,6 +15,7 @@ import ScreenLayout from "../components/ScreenLayout";
 import { auth, db } from "../config/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import i18n from "../utils/i18n";
+import { consumePendingRoute } from "../utils/pendingNavigation";
 
 const WELCOME_POPUP_VERSION = "1";
 const getWelcomePopupStorageKey = (userId) =>
@@ -34,6 +35,14 @@ export default function Home({ navigation }) {
 
   useEffect(() => {
     checkWelcomePopup();
+  }, []);
+
+  // Écran demandé à la fin de l'onboarding (ex. « Ajouter un chien »)
+  useEffect(() => {
+    const pending = consumePendingRoute();
+    if (pending) {
+      navigation.navigate(pending.name, pending.params);
+    }
   }, []);
 
   const checkWelcomePopup = async () => {

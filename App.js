@@ -200,9 +200,11 @@ export default function App() {
           backgroundColor="transparent"
         />
         <NotificationBadgeProvider uid={user?.uid} profileLoaded={profileLoaded}>
-          <NavigationContainer>
+          {/* La clé est sur le conteneur (et non plus sur le Stack) pour repartir d'un état
+              de navigation neuf à chaque changement : déconnecté / onboarding / app. */}
+          <NavigationContainer key={user ? (onboardingCompleted ? "app" : "onboarding") : "guest"}>
             <Stack.Navigator
-            key={user ? (onboardingCompleted ? "app" : "onboarding") : "guest"}
+            // key={user ? (onboardingCompleted ? "app" : "onboarding") : "guest"}  ← ancienne position de la clé
             screenOptions={{ headerShown: false }}
           >
             {user ? (

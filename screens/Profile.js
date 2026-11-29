@@ -149,6 +149,8 @@ export default function Profile() {
     if (abonnement === "saillie") return i18n.t("stud");
     if (abonnement === "essentiel") return i18n.t("essential");
     if (abonnement === "premium") return "Premium";
+    if (abonnement === "pro") return "PRO";
+    if (abonnement === "pro_plus") return "PRO+";
     return i18n.t("free");
   };
 
