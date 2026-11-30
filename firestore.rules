@@ -283,10 +283,38 @@ service cloud.firestore {
 				resource.data.customerId == request.auth.uid ||
 				resource.data.providerId == request.auth.uid
 			);
-			allow create: if isSignedIn() && request.resource.data.customerId == request.auth.uid;
+			// Ancienne règle (avant correction 8A/8B, 30.11.2026), conservée pour retour arrière :
+			// allow create: if isSignedIn() && request.resource.data.customerId == request.auth.uid;
+			// allow update: if isSignedIn() && (
+			// 	resource.data.customerId == request.auth.uid ||
+			// 	resource.data.providerId == request.auth.uid
+			// );
+
+			// Correction 8A : création directe (ancienne version de l'app) contrôlée ; la nouvelle
+			// version passe par submitLead (serveur). Les limites (5 par jour, 30 jours, compte
+			// vérifié) sont appliquées par le serveur (submitLead / processLeadPayment).
+			allow create: if isSignedIn()
+				&& request.resource.data.customerId == request.auth.uid
+				&& request.resource.data.providerId is string
+				&& request.resource.data.providerId != request.auth.uid
+				&& request.resource.data.serviceId is string
+				&& request.resource.data.status == 'pending'
+				&& request.resource.data.createdAt == request.time
+				&& request.resource.data.get('hasBeenRated', false) == false
+				&& request.resource.data.get('reviewId', null) == null
+				&& !request.resource.data.keys().hasAny(['paymentStatus', 'amountCharged', 'invoiceId', 'paidAt',
+						'quotaReserved', 'chargeable', 'source', 'freeReason',
+						'blockedReason', 'blockedAt', 'blockedProviderId'])
+				&& get(/databases/$(database)/documents/marketplace_services/$(request.resource.data.serviceId)).data.providerId
+						== request.resource.data.providerId;
+
+			// Correction 8B : le client ne peut changer que la notation ; le prestataire que le suivi.
 			allow update: if isSignedIn() && (
-				resource.data.customerId == request.auth.uid ||
-				resource.data.providerId == request.auth.uid
+				(resource.data.customerId == request.auth.uid
+					&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasBeenRated', 'reviewId']))
+				|| (resource.data.get('providerId', null) == request.auth.uid
+					&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'contactedAt', 'completedAt'])
+					&& request.resource.data.status in ['pending', 'contacted', 'completed', 'cancelled'])
 			);
 			allow delete: if false;
 		}

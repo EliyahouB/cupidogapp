@@ -134,6 +134,35 @@ cases.push(
   tc("Commande: lue par le client", "ALLOW", "get", "marketplace_orders/o1", au(U), null, { customerId: U, sellerIds: [OTHER], status: "paid" }),
   tc("Commande: lue par un tiers", "DENY", "get", "marketplace_orders/o1", au("user_test_3"), null, { customerId: U, sellerIds: [OTHER], status: "paid" }),
 );
+
+// ===== Cas ajoutés le 30.11.2026 (suite) : leads 8A / 8B, langue du profil =====
+const svcMock = (providerId = "P1") => [getMock("marketplace_services/S1", { providerId, status: "active", category: "veterinaire" })];
+// Lead tel que l'ancienne version (createLead) l'écrit
+const newLead = { serviceId: "S1", providerId: "P1", providerName: "Vet", customerId: U, customerName: "A", customerPhone: "+972500000000",
+  customerEmail: "", message: "Bonjour", leadPrice: 45, serviceCategory: "veterinaire", status: "pending", createdAt: NOW,
+  canRateAfter: "2026-12-10T12:00:00Z", hasBeenRated: false, reviewId: null };
+const storedLead = { ...newLead, createdAt: "2026-11-01T00:00:00Z", paymentStatus: "paid", amountCharged: 45 };
+cases.push(
+  tc("8A lead: création ancienne version (createLead)", "ALLOW", "create", "marketplace_leads/L9", au(U), newLead, null, { mocks: svcMock(), time: NOW }),
+  tc("8A lead: avec paymentStatus « paid »", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, paymentStatus: "paid" }, null, { mocks: svcMock(), time: NOW }),
+  tc("8A lead: se marque « gratuit » (chargeable false)", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, quotaReserved: true, chargeable: false }, null, { mocks: svcMock(), time: NOW }),
+  tc("8A lead: sur son propre service", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, providerId: U }, null, { mocks: svcMock(U), time: NOW }),
+  tc("8A lead: prestataire différent de celui du service", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, providerId: OTHER }, null, { mocks: svcMock("P1"), time: NOW }),
+  tc("8A lead: date de création antidatée", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, createdAt: "2026-10-01T00:00:00Z" }, null, { mocks: svcMock(), time: NOW }),
+  tc("8A lead: statut « contacted » à la création", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, status: "contacted" }, null, { mocks: svcMock(), time: NOW }),
+  tc("8A lead: au nom d'un autre client", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, customerId: OTHER }, null, { mocks: svcMock(), time: NOW }),
+  tc("8B lead: le client note (hasBeenRated, reviewId)", "ALLOW", "update", "marketplace_leads/L1", au(U), { ...storedLead, hasBeenRated: true, reviewId: "r1" }, storedLead),
+  tc("8B lead: le client remet un prestataire sur un lead bloqué", "DENY", "update", "marketplace_leads/L1", au(U), { ...storedLead, providerId: "P1", status: "pending" }, { ...storedLead, providerId: null, blockedProviderId: "P1", status: "blocked" }),
+  tc("8B lead: le client change le prix", "DENY", "update", "marketplace_leads/L1", au(U), { ...storedLead, leadPrice: 1 }, storedLead),
+  tc("8B lead: le prestataire passe en « contacted »", "ALLOW", "update", "marketplace_leads/L1", au("P1"), { ...storedLead, status: "contacted", contactedAt: NOW, completedAt: null }, storedLead),
+  tc("8B lead: le prestataire annule", "ALLOW", "update", "marketplace_leads/L1", au("P1"), { ...storedLead, status: "cancelled", contactedAt: null, completedAt: null }, storedLead),
+  tc("8B lead: le prestataire met « blocked »", "DENY", "update", "marketplace_leads/L1", au("P1"), { ...storedLead, status: "blocked" }, storedLead),
+  tc("8B lead: le prestataire change le montant", "DENY", "update", "marketplace_leads/L1", au("P1"), { ...storedLead, amountCharged: 0 }, storedLead),
+  tc("8B lead: un tiers modifie", "DENY", "update", "marketplace_leads/L1", au("user_test_3"), { ...storedLead, status: "completed" }, storedLead),
+  tc("Lead bloqué: invisible pour le prestataire", "DENY", "get", "marketplace_leads/L1", au("P1"), null, { ...storedLead, providerId: null, blockedProviderId: "P1", status: "blocked" }),
+  tc("Lead bloqué: visible pour le client", "ALLOW", "get", "marketplace_leads/L1", au(U), null, { ...storedLead, providerId: null, blockedProviderId: "P1", status: "blocked" }),
+  tc("Profil: enregistrer la langue (locale)", "ALLOW", "update", "profiles/" + U, au(U), { ...existing, locale: "he" }, existing),
+);
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");
   auth.setRefreshToken(cfg.tokens.refresh_token);

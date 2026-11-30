@@ -1203,6 +1203,177 @@ function normalizeProPlan(rawPlan) {
 }
 
 // ========================================
+// LIMITES DES LEADS (30.11.2026)
+// - au plus 5 leads par client et par jour civil d'Israël, tous prestataires confondus :
+//   au-delà, le lead est BLOQUÉ (ni transmis, ni facturé) ;
+// - 1 seul lead facturé par client et par prestataire sur 30 jours : les suivants sont
+//   transmis gratuitement ;
+// - compte client sans téléphone ni e-mail vérifié : lead BLOQUÉ.
+// ========================================
+const LEAD_DAILY_LIMIT = 5;
+const LEAD_FREE_REPEAT_DAYS = 30;
+
+// "20261130" : jour civil en Israël (remise à zéro à minuit, heure d'Israël)
+function israelDayKey(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(date).replace(/-/g, "");
+}
+
+// Texte multi-lignes sûr (message d'un lead) : sans caractères de contrôle sauf retour à la ligne
+function cleanMultiline(value, maxLength = 2000) {
+  return String(value ?? "")
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
+// Réserve une place dans le quota du jour et indique si le lead est facturable.
+// Transaction : exact même si plusieurs demandes arrivent en même temps.
+// Renvoie { allowed: false, reason: "daily_limit" } ou { allowed: true, charge: true|false }.
+async function reserveLeadQuota(db, { customerId, providerId, leadId }) {
+  const dayKey = israelDayKey();
+  const quotaRef = db.collection("lead_quota").doc(`${customerId}_${dayKey}`);
+  const pairRef = db.collection("lead_pairs").doc(`${customerId}_${providerId}`);
+
+  return db.runTransaction(async (tx) => {
+    const [quotaSnap, pairSnap] = await Promise.all([tx.get(quotaRef), tx.get(pairRef)]);
+    const count = quotaSnap.exists ? Number(quotaSnap.data().count || 0) : 0;
+    if (count >= LEAD_DAILY_LIMIT) {
+      return { allowed: false, reason: "daily_limit" };
+    }
+
+    const pair = pairSnap.exists ? pairSnap.data() || {} : {};
+    const lastCharged = pair.lastChargedAt && pair.lastChargedAt.toMillis ? pair.lastChargedAt.toMillis() : 0;
+    const charge = !(lastCharged && Date.now() - lastCharged < LEAD_FREE_REPEAT_DAYS * DAY_MS);
+
+    tx.set(quotaRef, {
+      customerId,
+      day: dayKey,
+      count: admin.firestore.FieldValue.increment(1),
+      leadIds: admin.firestore.FieldValue.arrayUnion(leadId),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    if (charge) {
+      tx.set(pairRef, {
+        customerId,
+        providerId,
+        lastChargedAt: admin.firestore.FieldValue.serverTimestamp(),
+        lastChargedLeadId: leadId,
+      }, { merge: true });
+    }
+    return { allowed: true, charge };
+  });
+}
+
+// Messages envoyés au client quand un lead est bloqué (ancienne version de l'app)
+const LEAD_BLOCK_MESSAGES = {
+  daily_limit: {
+    fr: "Votre demande n'a pas été transmise : limite de 5 demandes par jour atteinte. Réessayez demain.",
+    en: "Your request was not sent: daily limit of 5 requests reached. Please try again tomorrow.",
+    he: "הבקשה שלך לא נשלחה: הגעת למגבלה של 5 בקשות ביום. אפשר לנסות שוב מחר.",
+    ru: "Ваша заявка не отправлена: достигнут лимит 5 заявок в день. Попробуйте завтра.",
+  },
+  unverified_account: {
+    fr: "Votre demande n'a pas été transmise : vérifiez votre téléphone ou votre e-mail pour envoyer une demande.",
+    en: "Your request was not sent: please verify your phone or email to send a request.",
+    he: "הבקשה שלך לא נשלחה: יש לאמת את הטלפון או את האימייל כדי לשלוח בקשה.",
+    ru: "Ваша заявка не отправлена: подтвердите телефон или email, чтобы отправить заявку.",
+  },
+};
+
+// Notification push au client, dans sa langue (profiles.locale) ; sinon hébreu + anglais
+async function notifyLeadBlocked(db, customerId, reason) {
+  try {
+    const messages = LEAD_BLOCK_MESSAGES[reason];
+    if (!messages) return;
+    const [userSnap, profileSnap] = await Promise.all([
+      db.collection("users").doc(customerId).get(),
+      db.collection("profiles").doc(customerId).get(),
+    ]);
+    const pushToken = userSnap.exists ? userSnap.data().pushToken : null;
+    if (!pushToken) return;
+    const locale = profileSnap.exists ? String(profileSnap.data().locale || "").slice(0, 2).toLowerCase() : "";
+    const body = messages[locale] || `${messages.he}\n${messages.en}`;
+    await admin.messaging().send({
+      token: pushToken,
+      notification: { title: "CupiDog", body },
+      data: { type: "lead_blocked", reason },
+    });
+  } catch (err) {
+    console.error("Notification lead bloqué :", err.message);
+  }
+}
+
+// ========================================
+// FUNCTION 5b : Envoi d'une demande (lead) par le serveur — nouvelle version de l'app.
+// Les limites sont vérifiées AVANT la création : un lead refusé n'existe jamais.
+// Codes d'erreur pour l'app : account_not_verified, lead_daily_limit, own_service,
+// service_unavailable.
+// ========================================
+exports.submitLead = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Authentication required");
+  }
+
+  const { serviceId, customerName, customerPhone, customerEmail, message } = data || {};
+  if (typeof serviceId !== "string" || !serviceId.trim() || serviceId.includes("/")) {
+    throw new functions.https.HttpsError("invalid-argument", "Missing serviceId");
+  }
+
+  const uid = context.auth.uid;
+  const db = admin.firestore();
+
+  const serviceSnap = await db.collection("marketplace_services").doc(serviceId.trim()).get();
+  const service = serviceSnap.exists ? serviceSnap.data() || {} : null;
+  if (!service || service.status !== "active" || !service.providerId) {
+    throw new functions.https.HttpsError("failed-precondition", "service_unavailable");
+  }
+  if (service.providerId === uid) {
+    throw new functions.https.HttpsError("failed-precondition", "own_service");
+  }
+
+  const profileSnap = await db.collection("profiles").doc(uid).get();
+  const profile = profileSnap.exists ? profileSnap.data() || {} : {};
+  if (!(await isAccountVerified(uid, profile))) {
+    throw new functions.https.HttpsError("failed-precondition", "account_not_verified");
+  }
+
+  const leadRef = db.collection("marketplace_leads").doc();
+  const quota = await reserveLeadQuota(db, { customerId: uid, providerId: service.providerId, leadId: leadRef.id });
+  if (!quota.allowed) {
+    throw new functions.https.HttpsError("resource-exhausted", "lead_daily_limit");
+  }
+
+  const email = typeof customerEmail === "string" && EMAIL_REGEX.test(customerEmail.trim()) ? customerEmail.trim() : "";
+  const canRateAfter = new Date(Date.now() + 10 * DAY_MS);
+
+  await leadRef.set({
+    serviceId: serviceSnap.id,
+    providerId: service.providerId,
+    providerName: cleanText(service.businessName || "", 120) || null,
+    serviceCategory: service.category || null,
+    customerId: uid,
+    customerName: cleanText(customerName || "", 80),
+    customerPhone: cleanText(customerPhone || "", 30),
+    customerEmail: email,
+    message: cleanMultiline(message),
+    status: "pending",
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    canRateAfter,
+    hasBeenRated: false,
+    reviewId: null,
+    // Quota déjà réservé : processLeadPayment ne le compte pas une seconde fois
+    quotaReserved: true,
+    chargeable: quota.charge,
+    source: "submitLead",
+  });
+
+  return { success: true, leadId: leadRef.id, free: !quota.charge };
+});
+
+// ========================================
 // FUNCTION 6 : Débit automatique des leads
 // ========================================
 exports.processLeadPayment = functions.firestore
@@ -1272,6 +1443,60 @@ exports.processLeadPayment = functions.firestore
       const amount = failureReason
         ? 0
         : (plan === "decouverte" ? DECOUVERTE_LEAD_PRICE : LEAD_PRICES[category][plan]);
+
+      // Limites des leads (30.11.2026).
+      // - lead créé par submitLead (nouvelle version) : quota déjà réservé, on lit "chargeable" ;
+      // - lead créé directement par l'app (ancienne version) : vérification ici, avant tout débit.
+      if (!failureReason) {
+        const leadRef = db.collection("marketplace_leads").doc(leadId);
+        let chargeable = leadData.chargeable === true;
+        let blockReason = null;
+
+        if (leadData.quotaReserved !== true) {
+          const customerId = leadData.customerId;
+          const customerProfileSnap = customerId ? await db.collection("profiles").doc(customerId).get() : null;
+          const customerProfile = customerProfileSnap && customerProfileSnap.exists ? customerProfileSnap.data() || {} : {};
+          if (!customerId || !(await isAccountVerified(customerId, customerProfile))) {
+            blockReason = "unverified_account";
+          } else {
+            const quota = await reserveLeadQuota(db, { customerId, providerId, leadId });
+            if (!quota.allowed) blockReason = quota.reason;
+            else chargeable = quota.charge;
+          }
+        }
+
+        if (blockReason) {
+          // Le lead disparaît chez le prestataire (sa liste cherche providerId == lui), sans être supprimé
+          await Promise.all([
+            leadRef.update({
+              status: "blocked",
+              paymentStatus: "blocked",
+              blockedReason: blockReason,
+              blockedAt: admin.firestore.FieldValue.serverTimestamp(),
+              blockedProviderId: providerId,
+              providerId: null,
+            }),
+            lockRef.update({ status: "blocked", reason: blockReason }),
+          ]);
+          console.log(`Lead ${leadId} bloqué : ${blockReason}`);
+          await notifyLeadBlocked(db, leadData.customerId, blockReason);
+          return null;
+        }
+
+        if (!chargeable) {
+          // Même client, même prestataire, moins de 30 jours : transmis gratuitement
+          await Promise.all([
+            leadRef.update({
+              paymentStatus: "free_duplicate",
+              amountCharged: 0,
+              freeReason: "same_customer_30_days",
+            }),
+            lockRef.update({ status: "free_duplicate" }),
+          ]);
+          console.log(`Lead ${leadId} transmis gratuitement (même client < ${LEAD_FREE_REPEAT_DAYS} jours)`);
+          return null;
+        }
+      }
 
       const invoiceRef = db.collection("invoices").doc(`lead_${leadId}`);
       const invoiceData = {
