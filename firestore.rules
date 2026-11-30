@@ -78,7 +78,9 @@ service cloud.firestore {
 		// ne peuvent être changés que par le serveur (SDK admin) ou l'admin.
 		function profileLockedFields() {
 			return ['abonnement', 'subscriptionEndDate', 'subscription', 'userType', 'providerType',
-							'providerStatus', 'phoneVerified', 'emailVerified', 'uid', 'isAdmin', 'createdAt'];
+							'providerStatus', 'phoneVerified', 'emailVerified', 'uid', 'isAdmin', 'createdAt',
+							// parrainage traité par le serveur (applyReferralCode), ajouté le 30.11.2026
+							'referralStatus', 'referralAppliedAt'];
 		}
 
 		// Champ écrit une seule fois (absent -> valeur), jamais modifié ensuite
@@ -97,7 +99,8 @@ service cloud.firestore {
 				&& request.resource.data.get('userType', 'particulier') in ['particulier', 'professionnel']
 				&& request.resource.data.get('providerType', null) in [null, 'prestataire', 'vendeur']
 				&& !request.resource.data.keys().hasAny(['subscriptionEndDate', 'isAdmin', 'status',
-						'freeBoosts', 'referredBy', 'referredByCode', 'legalDocumentVerified'])
+						'freeBoosts', 'referredBy', 'referredByCode', 'legalDocumentVerified',
+						'referralStatus', 'referralAppliedAt'])
 				&& request.resource.data.get('totalConversationsCreated', 0) == 0
 				&& (request.resource.data.get('emailVerified', false) == false
 						|| request.auth.token.get('email_verified', false) == true)
@@ -157,7 +160,16 @@ service cloud.firestore {
     
 		match /likes/{likeId} {
 			allow read: if isSignedIn();
-			allow create: if isSignedIn() && request.resource.data.fromUserId == request.auth.uid;
+			// Ancienne règle de création (avant correction M1, 30.11.2026), conservée pour retour arrière :
+			// allow create: if isSignedIn() && request.resource.data.fromUserId == request.auth.uid;
+
+			// Correction M1 : le chien visé doit exister chez son propriétaire ; pas de like à soi-même.
+			allow create: if isSignedIn()
+				&& request.resource.data.fromUserId == request.auth.uid
+				&& request.resource.data.toOwnerId is string
+				&& request.resource.data.toDogId is string
+				&& request.resource.data.toOwnerId != request.auth.uid
+				&& exists(/databases/$(database)/documents/users/$(request.resource.data.toOwnerId)/dogs/$(request.resource.data.toDogId));
 			allow delete: if isSignedIn() && resource.data.fromUserId == request.auth.uid;
 			allow update: if isSignedIn() &&
 				request.auth.uid == resource.data.toOwnerId &&
@@ -174,13 +186,23 @@ service cloud.firestore {
 				request.auth.uid == resource.data.user1 ||
 				request.auth.uid == resource.data.user2
 			);
-			allow create: if isSignedIn();
-			allow update: if isSignedIn() && (
-				request.auth.uid in resource.data.users ||
-				request.auth.uid == resource.data.user1 ||
-				request.auth.uid == resource.data.user2
+			// Ancienne règle (avant correction I5, 30.11.2026), conservée pour retour arrière :
+			// allow create: if isSignedIn();
+			// allow update: if isSignedIn() && (
+			// 	request.auth.uid in resource.data.users ||
+			// 	request.auth.uid == resource.data.user1 ||
+			// 	request.auth.uid == resource.data.user2
+			// );
+			// allow delete: if false;
+
+			// Correction I5 : aucun écran ne crée ni ne modifie de match (serveur uniquement).
+			// Suppression permise aux participants (suppression du compte dans Réglages).
+			allow create, update: if false;
+			allow delete: if isSignedIn() && (
+				request.auth.uid in resource.data.get('users', []) ||
+				request.auth.uid == resource.data.get('user1', null) ||
+				request.auth.uid == resource.data.get('user2', null)
 			);
-			allow delete: if false;
 		}
     
 		// ============================================
@@ -189,8 +211,19 @@ service cloud.firestore {
     
 		match /conversations/{conversationId} {
 			allow read: if isSignedIn() && request.auth.uid in resource.data.participants;
-			allow create: if isSignedIn() && request.auth.uid in request.resource.data.participants;
-			allow update: if isSignedIn() && request.auth.uid in resource.data.participants;
+			// Ancienne règle (avant correction I5, 30.11.2026), conservée pour retour arrière :
+			// allow create: if isSignedIn() && request.auth.uid in request.resource.data.participants;
+			// allow update: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+			// Correction I5 : exactement 2 participants dont soi ; participants non modifiables.
+			allow create: if isSignedIn()
+				&& request.resource.data.participants is list
+				&& request.resource.data.participants.size() == 2
+				&& request.auth.uid in request.resource.data.participants
+				&& request.resource.data.participants[0] != request.resource.data.participants[1];
+			allow update: if isSignedIn() && request.auth.uid in resource.data.participants
+				&& request.resource.data.diff(resource.data).affectedKeys()
+						.hasOnly(['lastMessage', 'lastMessageTime', 'unreadCount']);
 			allow delete: if isSignedIn() && request.auth.uid in resource.data.participants;
       
 			match /messages/{messageId} {
@@ -222,10 +255,20 @@ service cloud.firestore {
 			);
 			allow create: if isProfessional() && 
 											 request.auth.uid == request.resource.data.providerId;
+			// Ancienne règle de modification (avant correction I6, 30.11.2026), conservée pour retour arrière :
+			// allow update: if isSignedIn() && (
+			// 	isAdmin() ||
+			// 	request.auth.uid == resource.data.providerId ||
+			// 	request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'reviewsCount'])
+			// );
+
+			// Correction I6 : la note et le nombre d'avis sont recalculés par le serveur (onReviewWrite) ;
+			// plus personne ne peut les écrire depuis l'app (ni un tiers, ni le prestataire).
 			allow update: if isSignedIn() && (
 				isAdmin() ||
-				request.auth.uid == resource.data.providerId ||
-				request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'reviewsCount'])
+				(request.auth.uid == resource.data.providerId
+					&& !request.resource.data.diff(resource.data).affectedKeys()
+							.hasAny(['rating', 'reviewsCount', 'providerId']))
 			);
 			allow delete: if isSignedIn() && request.auth.uid == resource.data.providerId;
 		}
@@ -258,9 +301,17 @@ service cloud.firestore {
 				resource.data.status == 'active' || 
 				resource.data.sellerId == request.auth.uid
 			);
-			allow create: if isProfessional() && 
+			allow create: if isProfessional() &&
 											 request.auth.uid == request.resource.data.sellerId;
-			allow update: if isSignedIn() && request.auth.uid == resource.data.sellerId;
+			// Ancienne règle de modification (avant correction M4, 30.11.2026), conservée pour retour arrière :
+			// allow update: if isSignedIn() && request.auth.uid == resource.data.sellerId;
+
+			// Correction M4 : modification réservée au vendeur approuvé ; vendeur, ventes, notes et
+			// commission non modifiables (le serveur gère "sold" depuis C6).
+			allow update: if isProfessional() && request.auth.uid == resource.data.sellerId
+				&& !request.resource.data.diff(resource.data).affectedKeys()
+						.hasAny(['sellerId', 'sold', 'rating', 'reviewsCount', 'commission', 'sellerPayout'])
+				&& request.resource.data.get('status', 'active') in ['active', 'suspended', 'out_of_stock', 'inactive'];
 			allow delete: if isSignedIn() && request.auth.uid == resource.data.sellerId;
 		}
     
@@ -274,10 +325,13 @@ service cloud.firestore {
 		// Correction C6 : une commande est créée "pending", sans aucun champ de paiement.
 		// Seul le serveur (processMarketplacePayment) la passe en "payment_processing" puis "paid".
 		match /marketplace_orders/{orderId} {
+			// Lecture : ajout des vendeurs de la commande (sellerIds, écrit par le serveur) le 30.11.2026.
+			// Ancienne lecture : isAdmin() || customerId == uid || sellerId == uid
 			allow read: if isSignedIn() && (
 				isAdmin() ||
 				resource.data.customerId == request.auth.uid ||
-				resource.data.sellerId == request.auth.uid
+				resource.data.get('sellerId', null) == request.auth.uid ||
+				request.auth.uid in resource.data.get('sellerIds', [])
 			);
 			allow create: if isSignedIn()
 				&& request.resource.data.customerId == request.auth.uid
@@ -295,10 +349,37 @@ service cloud.firestore {
 		// MARKETPLACE - REVIEWS
 		// ============================================
     
+		// Ancienne règle (avant correction I6, 30.11.2026), conservée pour retour arrière :
+		// match /marketplace_reviews/{reviewId} {
+		// 	allow read: if true;
+		// 	allow create: if isSignedIn();
+		// 	allow update: if isSignedIn() && resource.data.customerId == request.auth.uid;
+		// 	allow delete: if false;
+		// }
+
+		// Correction I6 : avis créé seulement par le client du lead, note entière de 1 à 5,
+		// au moins 10 jours après la demande. Un seul avis par lead est compté (onReviewWrite).
+		function validRating(r) {
+			return r is int && r >= 1 && r <= 5;
+		}
+
+		function leadData(leadId) {
+			return get(/databases/$(database)/documents/marketplace_leads/$(leadId)).data;
+		}
+
 		match /marketplace_reviews/{reviewId} {
-			allow read: if true;
-			allow create: if isSignedIn();
-			allow update: if isSignedIn() && resource.data.customerId == request.auth.uid;
+			allow read: if isSignedIn();
+			allow create: if isSignedIn()
+				&& request.resource.data.customerId == request.auth.uid
+				&& validRating(request.resource.data.rating)
+				&& request.resource.data.leadId is string
+				&& leadData(request.resource.data.leadId).customerId == request.auth.uid
+				&& leadData(request.resource.data.leadId).serviceId == request.resource.data.serviceId
+				&& leadData(request.resource.data.leadId).providerId == request.resource.data.providerId
+				&& request.time > leadData(request.resource.data.leadId).createdAt + duration.value(10, 'd');
+			allow update: if isSignedIn() && resource.data.customerId == request.auth.uid
+				&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'updatedAt'])
+				&& validRating(request.resource.data.rating);
 			allow delete: if false;
 		}
     
@@ -306,14 +387,38 @@ service cloud.firestore {
 		// REFERRALS (PARRAINAGE)
 		// ============================================
     
-		match /referrals/{odersferrId} {
-			allow read: if isSignedIn();
-			allow create: if isSignedIn();
-			allow update: if isSignedIn() && (
-				isAdmin() ||
-				resource.data.referrerId == request.auth.uid
-			);
+		// Ancienne règle (avant correction I6, 30.11.2026), conservée pour retour arrière :
+		// match /referrals/{odersferrId} {
+		// 	allow read: if isSignedIn();
+		// 	allow create: if isSignedIn();
+		// 	allow update: if isSignedIn() && (
+		// 		isAdmin() ||
+		// 		resource.data.referrerId == request.auth.uid
+		// 	);
+		// 	allow delete: if false;
+		// }
+
+		// Correction I6 : chacun crée son propre code avec des compteurs à zéro ; les points et
+		// récompenses sont ajoutés uniquement par le serveur (applyReferralCode).
+		match /referrals/{referralId} {
+			allow read: if isSignedIn();   // nécessaire pour vérifier un code à l'onboarding
+			allow create: if isSignedIn()
+				&& request.resource.data.referrerId == request.auth.uid
+				&& request.resource.data.code is string
+				&& request.resource.data.get('points', 0) == 0
+				&& request.resource.data.get('totalReferrals', 0) == 0
+				&& request.resource.data.get('freeLeadsEarned', 0) == 0
+				&& request.resource.data.get('boostsEarned', 0) == 0
+				&& request.resource.data.get('freeMonthsEarned', 0) == 0;
+			allow update: if isAdmin();
 			allow delete: if false;
+
+			// Historique des filleuls : lisible par le parrain, écrit par le serveur
+			match /history/{historyId} {
+				allow read: if isSignedIn() && (isAdmin() ||
+					get(/databases/$(database)/documents/referrals/$(referralId)).data.referrerId == request.auth.uid);
+				allow write: if false;
+			}
 		}
     
 		// ============================================
@@ -355,12 +460,16 @@ service cloud.firestore {
 		// INVOICES (ADMIN PEUT TOUT VOIR)
 		// ============================================
     
+		// Correction M2 (30.11.2026) : ajout de userId (factures écrites par le serveur).
+		// Ancienne lecture : isAdmin() || customerId / providerId / sellerId == uid
+		// Création et modification : inchangées (admin uniquement, aucun utilisateur ne peut créer de facture).
 		match /invoices/{invoiceId} {
 			allow read: if isSignedIn() && (
 				isAdmin() ||
-				resource.data.customerId == request.auth.uid || 
-				resource.data.providerId == request.auth.uid || 
-				resource.data.sellerId == request.auth.uid
+				resource.data.get('userId', null) == request.auth.uid ||
+				resource.data.get('customerId', null) == request.auth.uid ||
+				resource.data.get('providerId', null) == request.auth.uid ||
+				resource.data.get('sellerId', null) == request.auth.uid
 			);
 			allow create: if isAdmin();
 			allow update: if isAdmin();
@@ -410,7 +519,12 @@ service cloud.firestore {
 		match /notifications/{notificationId} {
 			allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
 			allow create: if isAdmin();
-			allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+			// Ancienne règle de modification (avant correction M3, 30.11.2026), conservée pour retour arrière :
+			// allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+			// Correction M3 : le destinataire ne peut modifier que le champ "lu".
+			allow update: if isSignedIn() && resource.data.userId == request.auth.uid
+				&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'isRead']);
 			allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
 		}
 	}

@@ -2196,3 +2196,183 @@ exports.onProfileLegalDoc = functions.firestore
       return null;
     }
   });
+
+// ========================================
+// AVIS (correction I6, 30.11.2026) : note et nombre d'avis d'un service recalculés
+// par le serveur à chaque avis créé ou modifié. Un seul avis compté par lead (le plus ancien).
+// ========================================
+exports.onReviewWrite = functions.firestore
+  .document("marketplace_reviews/{reviewId}")
+  .onWrite(async (change) => {
+    try {
+      const data = change.after.exists ? change.after.data() : change.before.data();
+      const serviceId = data && typeof data.serviceId === "string" ? data.serviceId : "";
+      if (!serviceId || serviceId.includes("/")) return null;
+
+      const db = admin.firestore();
+      const serviceRef = db.collection("marketplace_services").doc(serviceId);
+      const serviceSnap = await serviceRef.get();
+      if (!serviceSnap.exists) return null;
+
+      const reviewsSnap = await db.collection("marketplace_reviews").where("serviceId", "==", serviceId).get();
+      const byLead = {};
+      reviewsSnap.docs.forEach((d) => {
+        const r = d.data() || {};
+        const rating = Number(r.rating);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) return;
+        const key = r.leadId ? `lead_${r.leadId}` : `review_${d.id}`;
+        const created = r.createdAt && r.createdAt.toMillis ? r.createdAt.toMillis() : Number.MAX_SAFE_INTEGER;
+        if (!byLead[key] || created < byLead[key].created) byLead[key] = { rating, created };
+      });
+
+      const ratings = Object.values(byLead).map((x) => x.rating);
+      const count = ratings.length;
+      const average = count ? Math.round((ratings.reduce((s, n) => s + n, 0) / count) * 10) / 10 : 0;
+
+      await serviceRef.update({
+        rating: average,
+        reviewsCount: count,
+        ratingUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (error) {
+      console.error("❌ Erreur onReviewWrite:", error.message);
+      return null;
+    }
+  });
+
+// ========================================
+// PARRAINAGE (correction I6, 30.11.2026) : le code saisi à l'onboarding (profiles.usedReferralCode)
+// est validé par le serveur. Le filleul ne compte qu'une fois l'onboarding terminé et le
+// téléphone ou l'e-mail vérifié. Un filleul ne compte qu'une seule fois (referral_uses/{uid}).
+// ========================================
+// Récompenses du parrain selon son nouveau total de points (mêmes paliers que utils/referral.js)
+const REFERRAL_REWARDS = {
+  10: { freeLeadsEarned: 2 },
+  25: { boostsEarned: 1 },
+  50: { freeMonthsEarned: 1 },
+  60: { freeLeadsEarned: 2 },
+  75: { boostsEarned: 1 },
+  100: { freeMonthsEarned: 1 },
+};
+
+async function isAccountVerified(uid, profile) {
+  if (profile.phoneVerified === true) return true; // écrit par le serveur (verifyOTP), protégé par la règle C4
+  try {
+    const userRecord = await admin.auth().getUser(uid);
+    return userRecord.emailVerified === true || Boolean(userRecord.phoneNumber);
+  } catch (err) {
+    return false;
+  }
+}
+
+// Renvoie "skip", "pending", "rejected", "already" ou "applied"
+async function processReferralForProfile(uid, profile, profileRef) {
+  const code = typeof profile.usedReferralCode === "string" ? profile.usedReferralCode.trim() : "";
+  if (!code || profile.referralAppliedAt || ["applied", "rejected"].includes(profile.referralStatus)) {
+    return "skip";
+  }
+
+  if (profile.onboardingCompleted !== true || !(await isAccountVerified(uid, profile))) {
+    if (profile.referralStatus !== "pending_verification") {
+      await profileRef.update({ referralStatus: "pending_verification" });
+    }
+    return "pending";
+  }
+
+  const db = admin.firestore();
+  const referralSnap = await db.collection("referrals").where("code", "==", code).limit(1).get();
+  if (referralSnap.empty) {
+    await profileRef.update({ referralStatus: "rejected", referralRejectReason: "code_not_found" });
+    return "rejected";
+  }
+
+  const referralRef = referralSnap.docs[0].ref;
+  const useRef = db.collection("referral_uses").doc(uid);
+  const ts = admin.firestore.FieldValue.serverTimestamp();
+
+  return db.runTransaction(async (tx) => {
+    const [useSnap, referralDoc, profileSnap] = await Promise.all([
+      tx.get(useRef), tx.get(referralRef), tx.get(profileRef),
+    ]);
+    const current = profileSnap.exists ? profileSnap.data() || {} : {};
+    if (useSnap.exists || current.referralAppliedAt) return "already";
+
+    const referral = referralDoc.data() || {};
+    if (referral.referrerId === uid) {
+      tx.update(profileRef, { referralStatus: "rejected", referralRejectReason: "own_code" });
+      return "rejected";
+    }
+
+    const newPoints = Number(referral.points || 0) + 1;
+    const updates = {
+      points: admin.firestore.FieldValue.increment(1),
+      totalReferrals: admin.firestore.FieldValue.increment(1),
+      updatedAt: ts,
+    };
+    const reward = REFERRAL_REWARDS[newPoints];
+    if (reward) {
+      Object.entries(reward).forEach(([field, value]) => {
+        updates[field] = admin.firestore.FieldValue.increment(value);
+      });
+    }
+
+    tx.update(referralRef, updates);
+    tx.set(useRef, { referralId: referralRef.id, referrerId: referral.referrerId || null, code, createdAt: ts });
+    tx.set(referralRef.collection("history").doc(uid), {
+      referredUserId: uid,
+      referredUserName: cleanText(current.name || "", 80),
+      createdAt: ts,
+    });
+
+    const profileUpdate = { referralStatus: "applied", referralAppliedAt: ts };
+    if (!current.referredBy) profileUpdate.referredBy = referral.referrerId || null;
+    if (!current.referredByCode) profileUpdate.referredByCode = code;
+    if (!current.freeBoosts) profileUpdate.freeBoosts = 1;
+    tx.update(profileRef, profileUpdate);
+    return "applied";
+  });
+}
+
+exports.applyReferralCode = functions.firestore
+  .document("profiles/{uid}")
+  .onWrite(async (change, context) => {
+    if (!change.after.exists) return null;
+    const after = change.after.data() || {};
+    if (!after.usedReferralCode || after.referralAppliedAt) return null;
+    try {
+      const result = await processReferralForProfile(context.params.uid, after, change.after.ref);
+      if (result !== "skip") console.log(`Parrainage ${context.params.uid.slice(0, 4)}… : ${result}`);
+    } catch (error) {
+      console.error("❌ Erreur applyReferralCode:", error.message);
+    }
+    return null;
+  });
+
+// Reprise des filleuls en attente de vérification (e-mail vérifié plus tard, etc.)
+exports.processPendingReferrals = functions.pubsub
+  .schedule("every 6 hours")
+  .timeZone("Asia/Jerusalem")
+  .onRun(async () => {
+    try {
+      const db = admin.firestore();
+      const snap = await db.collection("profiles")
+        .where("referralStatus", "==", "pending_verification")
+        .limit(200)
+        .get();
+      let applied = 0;
+      for (const d of snap.docs) {
+        try {
+          const result = await processReferralForProfile(d.id, d.data() || {}, d.ref);
+          if (result === "applied") applied++;
+        } catch (err) {
+          console.error(`Parrainage en attente ${d.id.slice(0, 4)}… :`, err.message);
+        }
+      }
+      if (snap.size) console.log(`Parrainages en attente : ${snap.size}, validés : ${applied}`);
+      return null;
+    } catch (error) {
+      console.error("❌ Erreur processPendingReferrals:", error.message);
+      return null;
+    }
+  });

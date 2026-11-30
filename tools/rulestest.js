@@ -16,7 +16,10 @@ const base = { uid: U, email: "x@test.dev", createdAt: "2026-01-01", userType: "
   bio: "", phone: "", hideProfile: false, nomadMode: true, emailVerified: false, onboardingCompleted: false,
   purpose: "", gender: "", abonnement: "gratuit", photoUrl: null, displayName: "" };
 const existing = { ...base, onboardingCompleted: true, totalConversationsCreated: 5 };
-const tc = (name, expectation, method, path, authObj, newData, oldData) => ({ name, expectation, method, path, authObj, newData, oldData });
+// opts : { mocks: [...], time: "ISO" } — mocks simulent les lectures get()/exists() des règles
+const tc = (name, expectation, method, path, authObj, newData, oldData, opts = {}) => ({ name, expectation, method, path, authObj, newData, oldData, ...opts });
+const getMock = (path, data) => ({ function: "get", args: [{ exactValue: P(path) }], result: { value: { data } } });
+const existsMock = (path, value) => ({ function: "exists", args: [{ exactValue: P(path) }], result: { value } });
 const cases = [
   tc("profil: création e-mail particulier", "ALLOW", "create", "profiles/" + U, au(U), base),
   tc("profil: création avec abonnement premium", "DENY", "create", "profiles/" + U, au(U), { ...base, abonnement: "premium" }),
@@ -56,14 +59,96 @@ const cases = [
   tc("users: suppression du compte", "ALLOW", "delete", "users/" + U, au(U), null, { pushToken: "t" }),
   tc("users/dogs: ajouter son chien (inchangé)", "ALLOW", "create", "users/" + U + "/dogs/d1", au(U), { name: "Rex", purpose: "Vente" }),
 ];
+
+// ===== Cas ajoutés le 30.11.2026 : I5, I6, M1 à M4, commandes =====
+const NOW = "2026-11-30T12:00:00Z";
+const conv = { participants: [U, OTHER], lastMessage: "", lastMessageTime: "2026-11-30", unreadCount: { [U]: 0, [OTHER]: 0 }, createdAt: "2026-11-30", dogName: "Rex", dogPhotoUrl: null };
+const lead = { customerId: U, serviceId: "S1", providerId: "P1", createdAt: "2026-11-01T00:00:00Z" };
+const review = { leadId: "L1", serviceId: "S1", providerId: "P1", customerId: U, rating: 4, createdAt: "2026-11-30", updatedAt: "2026-11-30" };
+const leadMock = (data) => getMock("marketplace_leads/L1", data);
+const service = { providerId: "P1", category: "veterinaire", status: "active", rating: 4.5, reviewsCount: 2, description: "x" };
+const refCode = { referrerId: U, code: "ABC123", businessName: "Test", points: 0, totalReferrals: 0, isFounder: true, freeLeadsEarned: 0, boostsEarned: 0, freeMonthsEarned: 0, createdAt: "2026-11-30" };
+const product = { sellerId: U, name: "Collier", price: 50, stock: 5, status: "active", sold: 3, commission: 20, sellerPayout: 40 };
+const proMocks = (uid, status) => [existsMock("professional_accounts/" + uid, status !== null), getMock("professional_accounts/" + uid, { status })];
+cases.push(
+  // I5 – matches
+  tc("I5 match: création par l'app", "DENY", "create", "matches/m1", au(U), { users: [U, OTHER] }),
+  tc("I5 match: modification", "DENY", "update", "matches/m1", au(U), { users: [U, OTHER], x: 1 }, { users: [U, OTHER] }),
+  tc("I5 match: suppression par un participant (compte)", "ALLOW", "delete", "matches/m1", au(U), null, { users: [U, OTHER] }),
+  tc("I5 match: suppression par un tiers", "DENY", "delete", "matches/m1", au("user_test_3"), null, { users: [U, OTHER] }),
+  // I5 – conversations
+  tc("I5 conversation: création à 2 dont soi", "ALLOW", "create", "conversations/c1", au(U), conv),
+  tc("I5 conversation: 3 participants", "DENY", "create", "conversations/c1", au(U), { ...conv, participants: [U, OTHER, "user_test_3"] }),
+  tc("I5 conversation: sans soi", "DENY", "create", "conversations/c1", au(U), { ...conv, participants: [OTHER, "user_test_3"] }),
+  tc("I5 conversation: soi deux fois", "DENY", "create", "conversations/c1", au(U), { ...conv, participants: [U, U] }),
+  tc("I5 conversation: envoi de message (lastMessage, unreadCount)", "ALLOW", "update", "conversations/c1", au(U), { ...conv, lastMessage: "Salut", lastMessageTime: "2026-11-30T10:00", unreadCount: { [U]: 0, [OTHER]: 1 } }, conv),
+  tc("I5 conversation: ajouter un participant", "DENY", "update", "conversations/c1", au(U), { ...conv, participants: [U, OTHER, "user_test_3"] }, conv),
+  tc("I5 conversation: modifiée par un tiers", "DENY", "update", "conversations/c1", au("user_test_3"), { ...conv, lastMessage: "x" }, conv),
+  // M1 – likes
+  tc("M1 like: chien existant", "ALLOW", "create", "likes/k1", au(U), { fromUserId: U, toDogId: "d9", toOwnerId: OTHER, createdAt: "2026-11-30" }, null, { mocks: [existsMock(`users/${OTHER}/dogs/d9`, true)] }),
+  tc("M1 like: chien inexistant", "DENY", "create", "likes/k1", au(U), { fromUserId: U, toDogId: "d9", toOwnerId: OTHER, createdAt: "2026-11-30" }, null, { mocks: [existsMock(`users/${OTHER}/dogs/d9`, false)] }),
+  tc("M1 like: son propre chien", "DENY", "create", "likes/k1", au(U), { fromUserId: U, toDogId: "d1", toOwnerId: U, createdAt: "2026-11-30" }, null, { mocks: [existsMock(`users/${U}/dogs/d1`, true)] }),
+  tc("M1 like: au nom d'un autre", "DENY", "create", "likes/k1", au(U), { fromUserId: OTHER, toDogId: "d9", toOwnerId: "user_test_3", createdAt: "2026-11-30" }, null, { mocks: [existsMock("users/user_test_3/dogs/d9", true)] }),
+  tc("M1 like: marquer lu (destinataire, inchangé)", "ALLOW", "update", "likes/k1", au(OTHER), { fromUserId: U, toDogId: "d9", toOwnerId: OTHER, isRead: true }, { fromUserId: U, toDogId: "d9", toOwnerId: OTHER, isRead: false }),
+  // I6 – avis
+  tc("I6 avis: client du lead, note 4, après 10 jours", "ALLOW", "create", "marketplace_reviews/r1", au(U), review, null, { mocks: [leadMock(lead)], time: NOW }),
+  tc("I6 avis: note 6", "DENY", "create", "marketplace_reviews/r1", au(U), { ...review, rating: 6 }, null, { mocks: [leadMock(lead)], time: NOW }),
+  tc("I6 avis: note 3.5", "DENY", "create", "marketplace_reviews/r1", au(U), { ...review, rating: 3.5 }, null, { mocks: [leadMock(lead)], time: NOW }),
+  tc("I6 avis: lead d'un autre client", "DENY", "create", "marketplace_reviews/r1", au(U), review, null, { mocks: [leadMock({ ...lead, customerId: OTHER })], time: NOW }),
+  tc("I6 avis: avant 10 jours", "DENY", "create", "marketplace_reviews/r1", au(U), review, null, { mocks: [leadMock(lead)], time: "2026-11-05T00:00:00Z" }),
+  tc("I6 avis: mauvais service", "DENY", "create", "marketplace_reviews/r1", au(U), { ...review, serviceId: "S2" }, null, { mocks: [leadMock(lead)], time: NOW }),
+  tc("I6 avis: modifier sa note", "ALLOW", "update", "marketplace_reviews/r1", au(U), { ...review, rating: 2, updatedAt: "2026-12-01" }, review),
+  tc("I6 avis: modifier note + service", "DENY", "update", "marketplace_reviews/r1", au(U), { ...review, rating: 2, serviceId: "S2" }, review),
+  tc("I6 avis: modifier l'avis d'un autre", "DENY", "update", "marketplace_reviews/r1", au(OTHER), { ...review, rating: 1 }, review),
+  tc("I6 avis: lecture connecté", "ALLOW", "get", "marketplace_reviews/r1", au(OTHER), null, review),
+  tc("I6 avis: lecture sans connexion", "DENY", "get", "marketplace_reviews/r1", null, null, review),
+  // I6 – notes des services
+  tc("I6 service: un tiers change la note", "DENY", "update", "marketplace_services/S1", au(OTHER), { ...service, rating: 5, reviewsCount: 99 }, service),
+  tc("I6 service: le prestataire change sa note", "DENY", "update", "marketplace_services/S1", au("P1"), { ...service, rating: 5 }, service),
+  tc("I6 service: le prestataire change sa description", "ALLOW", "update", "marketplace_services/S1", au("P1"), { ...service, description: "Nouvelle" }, service),
+  // I6 – parrainage
+  tc("I6 parrainage: créer son code (compteurs à 0)", "ALLOW", "create", "referrals/R1", au(U), refCode),
+  tc("I6 parrainage: créer un code avec 50 points", "DENY", "create", "referrals/R1", au(U), { ...refCode, points: 50 }),
+  tc("I6 parrainage: créer le code d'un autre", "DENY", "create", "referrals/R1", au(U), { ...refCode, referrerId: OTHER }),
+  tc("I6 parrainage: le parrain se donne des points", "DENY", "update", "referrals/R1", au(U), { ...refCode, points: 100, freeMonthsEarned: 2 }, refCode),
+  tc("I6 parrainage: admin modifie", "ALLOW", "update", "referrals/R1", au(ADMIN), { ...refCode, points: 1 }, refCode),
+  tc("I6 parrainage: historique lu par le parrain", "ALLOW", "get", "referrals/R1/history/h1", au(U), null, { referredUserId: OTHER }, { mocks: [getMock("referrals/R1", refCode)] }),
+  tc("I6 parrainage: historique lu par un autre", "DENY", "get", "referrals/R1/history/h1", au(OTHER), null, { referredUserId: OTHER }, { mocks: [getMock("referrals/R1", refCode)] }),
+  tc("I6 parrainage: historique écrit par l'app", "DENY", "create", "referrals/R1/history/h1", au(U), { referredUserId: OTHER }, null, { mocks: [getMock("referrals/R1", refCode)] }),
+  tc("I6 parrainage: le filleul se marque « validé » lui-même", "DENY", "update", "profiles/" + U, au(U), { ...existing, referralStatus: "applied", referralAppliedAt: "2026-11-30" }, existing),
+  // M2 – factures
+  tc("M2 facture: lecture par userId (facture serveur)", "ALLOW", "get", "invoices/i1", au(U), null, { userId: U, type: "lead", amount: 45 }),
+  tc("M2 facture: lecture de la facture d'un autre", "DENY", "get", "invoices/i1", au(OTHER), null, { userId: U, type: "lead", amount: 45 }),
+  tc("M2 facture: création par un utilisateur", "DENY", "create", "invoices/i1", au(U), { userId: U, type: "lead", amount: 0, status: "paid" }),
+  // M3 – notifications
+  tc("M3 notification: marquer lue", "ALLOW", "update", "notifications/n1", au(U), { userId: U, title: "t", read: true }, { userId: U, title: "t", read: false }),
+  tc("M3 notification: changer le texte", "DENY", "update", "notifications/n1", au(U), { userId: U, title: "autre", read: false }, { userId: U, title: "t", read: false }),
+  // M4 – produits
+  tc("M4 produit: vendeur approuvé modifie prix et stock", "ALLOW", "update", "marketplace_products/p1", au(U), { ...product, price: 60, stock: 10 }, product, { mocks: proMocks(U, "approved") }),
+  tc("M4 produit: vendeur approuvé suspend son produit", "ALLOW", "update", "marketplace_products/p1", au(U), { ...product, status: "suspended" }, product, { mocks: proMocks(U, "approved") }),
+  tc("M4 produit: vendeur change le compteur sold", "DENY", "update", "marketplace_products/p1", au(U), { ...product, sold: 0 }, product, { mocks: proMocks(U, "approved") }),
+  tc("M4 produit: vendeur non approuvé", "DENY", "update", "marketplace_products/p1", au(U), { ...product, price: 60 }, product, { mocks: proMocks(U, "pending") }),
+  tc("M4 produit: modifié par un autre", "DENY", "update", "marketplace_products/p1", au(OTHER), { ...product, price: 1 }, product, { mocks: proMocks(OTHER, "approved") }),
+  // Commandes – lecture par les vendeurs
+  tc("Commande: lue par un vendeur (sellerIds)", "ALLOW", "get", "marketplace_orders/o1", au(OTHER), null, { customerId: U, sellerIds: [OTHER], status: "paid" }),
+  tc("Commande: lue par le client", "ALLOW", "get", "marketplace_orders/o1", au(U), null, { customerId: U, sellerIds: [OTHER], status: "paid" }),
+  tc("Commande: lue par un tiers", "DENY", "get", "marketplace_orders/o1", au("user_test_3"), null, { customerId: U, sellerIds: [OTHER], status: "paid" }),
+);
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");
   auth.setRefreshToken(cfg.tokens.refresh_token);
   const c = new Client({ urlPrefix: "https://firebaserules.googleapis.com", apiVersion: "v1" });
   const testCases = cases.map((t) => ({
     expectation: t.expectation,
-    request: { auth: t.authObj, path: P(t.path), method: t.method, ...(t.newData ? { resource: { data: t.newData } } : {}) },
+    request: {
+      ...(t.authObj ? { auth: t.authObj } : {}),
+      path: P(t.path),
+      method: t.method,
+      ...(t.time ? { time: t.time } : {}),
+      ...(t.newData ? { resource: { data: t.newData } } : {}),
+    },
     ...(t.oldData ? { resource: { data: t.oldData } } : {}),
+    ...(t.mocks ? { functionMocks: t.mocks } : {}),
   }));
   const r = await c.post(`/projects/${PROJECT_ID}:test`, { source: { files: [{ name: "firestore.rules", content: source }] }, testSuite: { testCases } });
   const results = r.body.testResults || [];
