@@ -2601,3 +2601,423 @@ exports.processPendingReferrals = functions.pubsub
       return null;
     }
   });
+
+// ========================================
+// SUPPRESSION DE COMPTE (02.12.2026)
+// deleteMyAccount (l'utilisateur) et adminDeleteAccount (admin, demandes reçues par e-mail
+// ou via cupidog.app/delete-account.html) suivent le même chemin : deleteUserAccountData.
+// - Supprimé : compte, profil, chiens, photos, likes, matches, conversations (pour les deux),
+//   services, produits, boosts en cours, documents pro, carte enregistrée, parrainage, quotas.
+// - Anonymisé : leads, avis.
+// - Conservé (comptabilité) : factures, commandes, abonnements, achats de boosts ;
+//   identité de facturation d'un pro archivée (réservée à l'admin) pendant la durée légale.
+// ========================================
+
+// Réglages comptables (à confirmer avec le comptable ; faciles à changer ici)
+const ACCOUNTING_RETENTION_YEARS = 7;
+const KEEP_CUSTOMER_NAME_IN_ACCOUNTING = true; // nom du client gardé dans commandes et factures
+
+const ADMIN_UIDS = ["pNoNYjpzYeW1rnQiStF0RYJSiVJ2", "NpQIlnKvd8fUmDnYpdiiekitAl52"]; // mêmes que firestore.rules
+const RECENT_LOGIN_MAX_MS = 5 * 60 * 1000;
+const DELETED_USER_LABEL = "Utilisateur supprimé";
+
+// Supprime (ou met à jour) tous les documents d'une requête, par lots de 400
+async function deleteByQuery(db, query) {
+  let total = 0;
+  for (;;) {
+    const snap = await query.limit(400).get();
+    if (snap.empty) return total;
+    const batch = db.batch();
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    total += snap.size;
+    if (snap.size < 400) return total;
+  }
+}
+
+async function updateByQuery(db, query, data) {
+  const snap = await query.get();
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const batch = db.batch();
+    snap.docs.slice(i, i + 400).forEach((d) => batch.update(d.ref, data));
+    await batch.commit();
+  }
+  return snap.size;
+}
+
+async function deleteStoragePrefix(bucket, prefix) {
+  try {
+    await bucket.deleteFiles({ prefix, force: true });
+  } catch (err) {
+    if (err.code !== 404) throw err;
+  }
+}
+
+// Chemin Storage d'une URL de téléchargement Firebase ("…/o/<chemin encodé>?alt=media…")
+function storagePathFromUrl(url) {
+  const match = String(url || "").match(/\/o\/([^?]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+// Commandes payées mais pas encore livrées où l'utilisateur est vendeur
+async function hasOpenSellerOrders(db, uid) {
+  const snap = await db.collection("marketplace_orders")
+    .where("sellerIds", "array-contains", uid)
+    .where("status", "in", ["paid", "payment_processing"])
+    .limit(1)
+    .get();
+  return !snap.empty;
+}
+
+const ACCOUNT_DELETED_MESSAGES = {
+  fr: { subject: "Votre compte CupiDog a été supprimé", body: "Votre compte CupiDog et vos données personnelles ont été supprimés. Les pièces comptables (factures, commandes) sont conservées pendant la durée légale. Pour toute question : support@cupidog.app" },
+  en: { subject: "Your CupiDog account has been deleted", body: "Your CupiDog account and personal data have been deleted. Accounting records (invoices, orders) are kept for the legal retention period. Questions: support@cupidog.app" },
+  he: { subject: "חשבון CupiDog שלך נמחק", body: "חשבון CupiDog שלך והמידע האישי שלך נמחקו. מסמכים חשבונאיים (חשבוניות, הזמנות) נשמרים למשך התקופה הנדרשת בחוק. לשאלות: support@cupidog.app" },
+  ru: { subject: "Ваш аккаунт CupiDog удалён", body: "Ваш аккаунт CupiDog и личные данные удалены. Бухгалтерские документы (счета, заказы) хранятся в течение установленного законом срока. Вопросы: support@cupidog.app" },
+};
+
+async function sendAccountDeletedEmail(email, locale) {
+  if (!email || !gmailEmail || !EMAIL_REGEX.test(email)) return;
+  const lang = String(locale || "").slice(0, 2).toLowerCase();
+  const chosen = ACCOUNT_DELETED_MESSAGES[lang] ? [ACCOUNT_DELETED_MESSAGES[lang]] : [ACCOUNT_DELETED_MESSAGES.he, ACCOUNT_DELETED_MESSAGES.en];
+  try {
+    await transporter.sendMail({
+      from: "CupiDog <" + gmailEmail + ">",
+      to: email,
+      subject: chosen.map((m) => m.subject).join(" / "),
+      html: `<div style="font-family:sans-serif;line-height:1.6;">${chosen.map((m) => `<p>${escapeHtml(m.body)}</p>`).join("")}</div>`,
+    });
+  } catch (err) {
+    console.error("E-mail de confirmation de suppression :", err.message);
+  }
+}
+
+// Suppression complète. Chaque étape est notée dans account_deletions/{uid} :
+// en cas d'erreur, l'admin peut relancer sans refaire les étapes déjà faites.
+async function deleteUserAccountData(uid, requestedBy) {
+  const db = admin.firestore();
+  const bucket = admin.storage().bucket();
+  const ts = admin.firestore.FieldValue.serverTimestamp();
+  const logRef = db.collection("account_deletions").doc(uid);
+  const logSnap = await logRef.get();
+  const done = (logSnap.exists && logSnap.data().steps) || {};
+
+  await logRef.set({ status: "in_progress", requestedBy, startedAt: ts }, { merge: true });
+
+  const step = async (name, fn) => {
+    if (done[name]) return;
+    const result = await fn();
+    await logRef.set({ steps: { [name]: { at: ts, result: result === undefined ? true : result } } }, { merge: true });
+  };
+
+  // Informations nécessaires avant suppression (jamais écrites dans le journal)
+  const profileSnap = await db.collection("profiles").doc(uid).get();
+  const profile = profileSnap.exists ? profileSnap.data() || {} : {};
+  let authEmail = null;
+  try {
+    const userRecord = await admin.auth().getUser(uid);
+    authEmail = userRecord.email || null;
+  } catch (err) {
+    if (err.code !== "auth/user-not-found") throw err;
+  }
+
+  // 1. Bloquer le compte pendant la suppression
+  await step("auth_disabled", async () => {
+    try {
+      await admin.auth().updateUser(uid, { disabled: true });
+      await admin.auth().revokeRefreshTokens(uid);
+    } catch (err) {
+      if (err.code !== "auth/user-not-found") throw err;
+    }
+  });
+
+  // 2. Compte pro : identité de facturation archivée, puis document (avec la carte) supprimé
+  await step("professional_account", async () => {
+    const proRef = db.collection("professional_accounts").doc(uid);
+    const proSnap = await proRef.get();
+    if (proSnap.exists) {
+      const pro = proSnap.data() || {};
+      const purgeAfter = new Date();
+      purgeAfter.setFullYear(purgeAfter.getFullYear() + ACCOUNTING_RETENTION_YEARS);
+      await db.collection("deleted_accounts_archive").doc(uid).set({
+        companyName: pro.companyName || pro.businessName || null,
+        businessType: pro.businessType || null,
+        osekNumber: pro.osekNumber || null,
+        hpNumber: pro.hpNumber || null,
+        street: pro.street || null,
+        city: pro.city || null,
+        postalCode: pro.postalCode || null,
+        activityType: pro.activityType || null,
+        archivedAt: ts,
+        purgeAfter,
+      });
+      await proRef.delete(); // supprime aussi tranzilaToken et cardLastFourDigits
+    }
+    await db.collection("professional_documents").doc(uid).delete();
+    return proSnap.exists ? "archived" : "none";
+  });
+
+  // 3. Services (et leurs avis), produits, boosts en cours
+  await step("services", async () => {
+    const snap = await db.collection("marketplace_services").where("providerId", "==", uid).get();
+    for (const d of snap.docs) {
+      await deleteByQuery(db, db.collection("marketplace_reviews").where("serviceId", "==", d.id));
+      await db.collection("active_boosts").doc(`service_${d.id}`).delete();
+      await d.ref.delete();
+    }
+    return snap.size;
+  });
+
+  await step("products", async () => {
+    const snap = await db.collection("marketplace_products").where("sellerId", "==", uid).get();
+    for (const d of snap.docs) {
+      await deleteStoragePrefix(bucket, `products/${d.id}/`);
+      await d.ref.delete();
+    }
+    await db.collection("active_boosts").doc(`seller_${uid}`).delete();
+    return snap.size;
+  });
+
+  await step("dogs", async () => {
+    const snap = await db.collection("users").doc(uid).collection("dogs").get();
+    for (const d of snap.docs) {
+      await db.collection("active_boosts").doc(`dog_${d.id}`).delete();
+      await d.ref.delete();
+    }
+    await deleteByQuery(db, db.collection("active_boosts").where("ownerId", "==", uid));
+    return snap.size;
+  });
+
+  // 4. Leads : anonymisés (pièces liées aux factures du prestataire)
+  await step("leads", async () => {
+    const asCustomer = await updateByQuery(db, db.collection("marketplace_leads").where("customerId", "==", uid), {
+      customerName: DELETED_USER_LABEL,
+      customerPhone: "",
+      customerEmail: "",
+      message: "",
+      customerDeleted: true,
+    });
+    const providerSnap = await db.collection("marketplace_leads").where("providerId", "==", uid).get();
+    for (let i = 0; i < providerSnap.docs.length; i += 400) {
+      const batch = db.batch();
+      providerSnap.docs.slice(i, i + 400).forEach((d) => {
+        const open = ["pending", "contacted"].includes(d.data().status);
+        batch.update(d.ref, {
+          providerName: DELETED_USER_LABEL,
+          providerDeleted: true,
+          ...(open ? { status: "provider_deleted" } : {}),
+        });
+      });
+      await batch.commit();
+    }
+    return { asCustomer, asProvider: providerSnap.size };
+  });
+
+  // 5. Avis donnés : note gardée (moyenne du service), auteur anonymisé
+  await step("reviews", async () => {
+    return updateByQuery(db, db.collection("marketplace_reviews").where("customerId", "==", uid), {
+      customerId: "deleted",
+      customerDeleted: true,
+    });
+  });
+
+  // 6. Commandes, factures, abonnements, boosts achetés : conservés (comptabilité), coordonnées effacées
+  await step("accounting", async () => {
+    const orderUpdate = {
+      customerPhone: "",
+      customerEmail: "",
+      shippingAddress: { street: "", city: "", postalCode: "", notes: "" },
+      customerDeleted: true,
+      ...(KEEP_CUSTOMER_NAME_IN_ACCOUNTING ? {} : { customerName: DELETED_USER_LABEL }),
+    };
+    const orders = await updateByQuery(db, db.collection("marketplace_orders").where("customerId", "==", uid), orderUpdate);
+    let invoices = 0;
+    if (!KEEP_CUSTOMER_NAME_IN_ACCOUNTING) {
+      invoices = await updateByQuery(db, db.collection("invoices").where("customerId", "==", uid), {
+        customerName: DELETED_USER_LABEL,
+      });
+    }
+    const noCard = { lastFourDigits: admin.firestore.FieldValue.delete(), customerDeleted: true };
+    const subscriptions = await updateByQuery(db, db.collection("subscriptions").where("userId", "==", uid), noCard);
+    const boosts = await updateByQuery(db, db.collection("boosts").where("userId", "==", uid), noCard);
+    return { orders, invoices, subscriptions, boosts };
+  });
+
+  // 7. Conversations (option A : supprimées pour les deux), likes, matches, notifications
+  await step("conversations", async () => {
+    const snap = await db.collection("conversations").where("participants", "array-contains", uid).get();
+    for (const d of snap.docs) {
+      await deleteByQuery(db, d.ref.collection("messages"));
+      await d.ref.delete();
+    }
+    return snap.size;
+  });
+
+  await step("likes_matches_notifications", async () => {
+    const likes = (await deleteByQuery(db, db.collection("likes").where("fromUserId", "==", uid)))
+      + (await deleteByQuery(db, db.collection("likes").where("toOwnerId", "==", uid)));
+    const matches = (await deleteByQuery(db, db.collection("matches").where("users", "array-contains", uid)))
+      + (await deleteByQuery(db, db.collection("matches").where("user1", "==", uid)))
+      + (await deleteByQuery(db, db.collection("matches").where("user2", "==", uid)));
+    const notifications = await deleteByQuery(db, db.collection("notifications").where("userId", "==", uid));
+    return { likes, matches, notifications };
+  });
+
+  // 8. Parrainage : son code supprimé ; sa trace de filleul anonymisée chez son parrain
+  await step("referrals", async () => {
+    const snap = await db.collection("referrals").where("referrerId", "==", uid).get();
+    for (const d of snap.docs) {
+      await deleteByQuery(db, d.ref.collection("history"));
+      await d.ref.delete();
+    }
+    const useSnap = await db.collection("referral_uses").doc(uid).get();
+    if (useSnap.exists && useSnap.data().referralId) {
+      const historyRef = db.collection("referrals").doc(useSnap.data().referralId).collection("history").doc(uid);
+      if ((await historyRef.get()).exists) {
+        await historyRef.update({ referredUserName: DELETED_USER_LABEL, referredUserDeleted: true });
+      }
+    }
+    // referral_uses/{uid} est conservé (uid seul) : empêche de compter deux fois le même filleul
+    return snap.size;
+  });
+
+  // 9. Quotas des leads
+  await step("lead_quotas", async () => {
+    return (await deleteByQuery(db, db.collection("lead_quota").where("customerId", "==", uid)))
+      + (await deleteByQuery(db, db.collection("lead_pairs").where("customerId", "==", uid)))
+      + (await deleteByQuery(db, db.collection("lead_pairs").where("providerId", "==", uid)));
+  });
+
+  // 10. Fichiers Storage
+  await step("storage", async () => {
+    const prefixes = [
+      `profiles/${uid}_`, `profilePhotos/${uid}/`, `dogs/${uid}/`, `services/${uid}/`,
+      `products/${uid}/`, `professional/logos/${uid}/`, `professional/documents/${uid}/`,
+      `documents/${uid}_legal_`, `users/${uid}/`,
+    ];
+    for (const prefix of prefixes) await deleteStoragePrefix(bucket, prefix);
+
+    // Ancienne photo de profil sans uid dans le chemin (profilePhotos/{date}.jpg) :
+    // supprimée seulement si aucun autre profil ne l'utilise.
+    const photoPath = storagePathFromUrl(profile.photoUrl);
+    if (photoPath && photoPath.startsWith("profilePhotos/") && !photoPath.includes(`/${uid}/`)) {
+      const others = await db.collection("profiles").where("photoUrl", "==", profile.photoUrl).get();
+      if (others.docs.every((d) => d.id === uid)) {
+        await bucket.file(photoPath).delete().catch((err) => {
+          if (err.code !== 404) throw err;
+        });
+      }
+    }
+    return prefixes.length;
+  });
+
+  // 11. Profil et documents utilisateur
+  await step("profile", async () => {
+    await db.collection("users").doc(uid).delete();
+    await db.collection("fcm_tokens").doc(uid).delete();
+    await db.collection("profiles").doc(uid).delete();
+  });
+
+  // 12. Compte de connexion, en dernier
+  await step("auth_deleted", async () => {
+    try {
+      await admin.auth().deleteUser(uid);
+    } catch (err) {
+      if (err.code !== "auth/user-not-found") throw err;
+    }
+  });
+
+  await logRef.set({ status: "done", completedAt: ts }, { merge: true });
+  await sendAccountDeletedEmail(authEmail || profile.email || null, profile.locale);
+}
+
+async function runAccountDeletion(uid, requestedBy) {
+  try {
+    await deleteUserAccountData(uid, requestedBy);
+  } catch (error) {
+    console.error(`❌ Suppression du compte ${uid.slice(0, 4)}… :`, error.message);
+    await admin.firestore().collection("account_deletions").doc(uid).set({
+      status: "failed",
+      lastError: String(error.message || error).slice(0, 300),
+      failedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true }).catch(() => {});
+    await sendAdminAlert("⚠️ CupiDog : suppression de compte échouée", [
+      `Compte : ${uid}`,
+      `Demandée par : ${requestedBy}`,
+      `Erreur : ${String(error.message || error).slice(0, 200)}`,
+      "Relancer avec adminDeleteAccount (les étapes déjà faites ne sont pas refaites).",
+    ]);
+    throw new functions.https.HttpsError("internal", "deletion_failed");
+  }
+}
+
+// ========================================
+// FUNCTION : Suppression de son propre compte (appelée par l'app, Réglages)
+// Codes : confirmation_required, requires_recent_login, open_orders, deletion_failed
+// ========================================
+exports.deleteMyAccount = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Authentication required");
+    }
+    if (!data || data.confirm !== "DELETE") {
+      throw new functions.https.HttpsError("failed-precondition", "confirmation_required");
+    }
+
+    // Connexion récente exigée (moins de 5 minutes)
+    const authTime = Number(context.auth.token.auth_time || 0) * 1000;
+    if (!authTime || Date.now() - authTime > RECENT_LOGIN_MAX_MS) {
+      throw new functions.https.HttpsError("failed-precondition", "requires_recent_login");
+    }
+
+    const uid = context.auth.uid;
+    if (await hasOpenSellerOrders(admin.firestore(), uid)) {
+      throw new functions.https.HttpsError("failed-precondition", "open_orders");
+    }
+
+    await runAccountDeletion(uid, "self");
+    return { success: true };
+  });
+
+// ========================================
+// FUNCTION : Suppression d'un compte par l'admin (demande reçue par e-mail / page web)
+// ========================================
+exports.adminDeleteAccount = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .https.onCall(async (data, context) => {
+    if (!context.auth || !ADMIN_UIDS.includes(context.auth.uid)) {
+      throw new functions.https.HttpsError("permission-denied", "admin_only");
+    }
+    const { uid, confirm, ignoreOpenOrders } = data || {};
+    if (typeof uid !== "string" || !uid || uid.includes("/") || confirm !== "DELETE") {
+      throw new functions.https.HttpsError("invalid-argument", "uid_and_confirmation_required");
+    }
+    if (ADMIN_UIDS.includes(uid)) {
+      throw new functions.https.HttpsError("failed-precondition", "cannot_delete_admin");
+    }
+    if (ignoreOpenOrders !== true && await hasOpenSellerOrders(admin.firestore(), uid)) {
+      throw new functions.https.HttpsError("failed-precondition", "open_orders");
+    }
+
+    await runAccountDeletion(uid, `admin:${context.auth.uid}`);
+    return { success: true };
+  });
+
+// ========================================
+// FUNCTION : Effacement des archives de facturation après la durée légale (1er du mois)
+// ========================================
+exports.purgeExpiredAccountArchives = functions.pubsub
+  .schedule("0 3 1 * *")
+  .timeZone("Asia/Jerusalem")
+  .onRun(async () => {
+    try {
+      const db = admin.firestore();
+      const count = await deleteByQuery(db, db.collection("deleted_accounts_archive").where("purgeAfter", "<=", new Date()));
+      if (count) console.log(`${count} archive(s) de facturation effacée(s) (durée légale dépassée)`);
+      return null;
+    } catch (error) {
+      console.error("❌ Erreur purgeExpiredAccountArchives:", error.message);
+      return null;
+    }
+  });

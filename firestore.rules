@@ -533,6 +533,22 @@ service cloud.firestore {
 		}
 
 		// ============================================
+		// SUPPRESSION DE COMPTE (02.12.2026) — écrites uniquement par le serveur
+		// ============================================
+
+		// Journal d'une suppression (statut, étapes faites) : lisible par l'intéressé et l'admin
+		match /account_deletions/{userId} {
+			allow read: if isOwner(userId) || isAdmin();
+			allow write: if false;
+		}
+
+		// Identité de facturation d'un pro supprimé, conservée pendant la durée légale : admin uniquement
+		match /deleted_accounts_archive/{userId} {
+			allow read: if isAdmin();
+			allow write: if false;
+		}
+
+		// ============================================
 		// FCM TOKENS
 		// ============================================
     

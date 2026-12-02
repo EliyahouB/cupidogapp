@@ -163,6 +163,16 @@ cases.push(
   tc("Lead bloqué: visible pour le client", "ALLOW", "get", "marketplace_leads/L1", au(U), null, { ...storedLead, providerId: null, blockedProviderId: "P1", status: "blocked" }),
   tc("Profil: enregistrer la langue (locale)", "ALLOW", "update", "profiles/" + U, au(U), { ...existing, locale: "he" }, existing),
 );
+
+// ===== Cas ajoutés le 02.12.2026 : suppression de compte =====
+cases.push(
+  tc("Suppression: l'intéressé lit son journal", "ALLOW", "get", "account_deletions/" + U, au(U), null, { status: "in_progress" }),
+  tc("Suppression: un autre lit le journal", "DENY", "get", "account_deletions/" + U, au(OTHER), null, { status: "in_progress" }),
+  tc("Suppression: l'app écrit dans le journal", "DENY", "create", "account_deletions/" + U, au(U), { status: "done" }),
+  tc("Suppression: l'admin lit l'archive de facturation", "ALLOW", "get", "deleted_accounts_archive/" + U, au(ADMIN), null, { companyName: "X" }),
+  tc("Suppression: l'intéressé lit l'archive", "DENY", "get", "deleted_accounts_archive/" + U, au(U), null, { companyName: "X" }),
+  tc("Suppression: l'app écrit dans l'archive", "DENY", "create", "deleted_accounts_archive/" + U, au(U), { companyName: "X" }),
+);
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");
   auth.setRefreshToken(cfg.tokens.refresh_token);

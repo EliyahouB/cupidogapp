@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CupiDog – Suppression du compte / Delete account / מחיקת חשבון</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f9f9f9; color: #1a1a1a; }
+    header { background: linear-gradient(135deg, #FF6B6B, #FF8E53); padding: 32px 20px 24px; text-align: center; }
+    header .logo { font-size: 48px; }
+    header h1 { color: #fff; font-size: 28px; font-weight: 800; margin-top: 8px; }
+    header p { color: rgba(255,255,255,0.85); font-size: 14px; margin-top: 4px; }
+    .lang-bar { display: flex; justify-content: center; gap: 8px; padding: 16px; background: #fff; border-bottom: 1px solid #eee; position: sticky; top: 0; z-index: 10; }
+    .lang-btn { padding: 8px 20px; border-radius: 20px; border: 2px solid #FF6B6B; background: transparent; color: #FF6B6B; font-weight: 700; font-size: 14px; cursor: pointer; transition: all .2s; }
+    .lang-btn.active { background: #FF6B6B; color: #fff; }
+    .lang-content { display: none; max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+    .lang-content.active { display: block; }
+    .lang-content[data-lang="he"] { direction: rtl; text-align: right; }
+    .card { background: #fff; border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,0.06); padding: 24px; margin-bottom: 18px; }
+    h2 { font-size: 20px; font-weight: 700; color: #FF6B6B; margin-bottom: 10px; }
+    p, li { font-size: 15px; line-height: 1.75; color: #444; margin-bottom: 8px; }
+    ol, ul { padding-left: 22px; margin-bottom: 8px; }
+    .lang-content[data-lang="he"] ol, .lang-content[data-lang="he"] ul { padding-left: 0; padding-right: 22px; }
+    a { color: #FF6B6B; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+    .button { display: inline-block; background: #FF6B6B; color: #fff; padding: 12px 22px; border-radius: 24px; margin: 6px 0 4px; }
+    .highlight { background: #FFF8F0; border-left: 4px solid #FF8E53; padding: 14px 18px; border-radius: 0 8px 8px 0; margin: 10px 0 6px; }
+    .lang-content[data-lang="he"] .highlight { border-left: none; border-right: 4px solid #FF8E53; border-radius: 8px 0 0 8px; }
+    footer { text-align: center; padding: 24px; font-size: 13px; color: #999; border-top: 1px solid #eee; background: #fff; }
+    footer a { color: #FF6B6B; text-decoration: none; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🐾</div>
+  <h1>CupiDog</h1>
+  <p>cupidog.app</p>
+</header>
+
+<div class="lang-bar">
+  <button class="lang-btn" onclick="setLang('he')" id="btn-he">עב</button>
+  <button class="lang-btn active" onclick="setLang('fr')" id="btn-fr">FR</button>
+  <button class="lang-btn" onclick="setLang('en')" id="btn-en">EN</button>
+</div>
+
+<!-- ═══════════════════════════════════════════ HEBREW ═══ -->
+<div class="lang-content" data-lang="he" id="content-he">
+  <div class="card">
+    <h2>מחיקת חשבון CupiDog</h2>
+    <p>דף זה מסביר כיצד למחוק את חשבון CupiDog שלך ואת המידע הקשור אליו, עם האפליקציה או בלעדיה.</p>
+  </div>
+
+  <div class="card">
+    <h2>1. מתוך האפליקציה</h2>
+    <ol>
+      <li>פתחו את אפליקציית CupiDog.</li>
+      <li>היכנסו ל<strong>הגדרות</strong>.</li>
+      <li>לחצו על <strong>מחיקת החשבון שלי</strong> ואשרו.</li>
+    </ol>
+    <p>מטעמי אבטחה ייתכן שתתבקשו להתחבר מחדש לפני המחיקה.</p>
+  </div>
+
+  <div class="card">
+    <h2>2. בלי האפליקציה</h2>
+    <p>שלחו אימייל אל <a href="mailto:support@cupidog.app?subject=%D7%9E%D7%97%D7%99%D7%A7%D7%AA%20%D7%97%D7%A9%D7%91%D7%95%D7%9F%20CupiDog">support@cupidog.app</a> עם הנושא <strong>"מחיקת חשבון"</strong>:</p>
+    <ul>
+      <li>מכתובת האימייל של החשבון, <strong>או</strong></li>
+      <li>עם מספר הטלפון שאיתו נרשמתם.</li>
+    </ul>
+    <p>נאמת שהחשבון שייך לכם ונמחק אותו <strong>תוך 30 יום לכל היותר</strong> (בדרך כלל תוך 48 שעות). תקבלו אישור באימייל.</p>
+    <a class="button" href="mailto:support@cupidog.app?subject=%D7%9E%D7%97%D7%99%D7%A7%D7%AA%20%D7%97%D7%A9%D7%91%D7%95%D7%9F%20CupiDog">שליחת בקשת מחיקה</a>
+  </div>
+
+  <div class="card">
+    <h2>מה נמחק</h2>
+    <ul>
+      <li>החשבון, הפרופיל, התמונות והכלבים שלכם;</li>
+      <li>לייקים, התאמות ושיחות (השיחה נמחקת גם אצל הצד השני);</li>
+      <li>שירותים, מוצרים, בוסטים פעילים וקוד ההפניה;</li>
+      <li>מסמכים מקצועיים (תעודת עוסק, אישורים, לוגו) והכרטיס השמור לחיוב.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>מה נשמר ולכמה זמן</h2>
+    <div class="highlight">
+      <p>מסמכים חשבונאיים נשמרים <strong>7 שנים</strong>, כנדרש בחוק: חשבוניות, הזמנות (סכום, מוצרים, תאריך ושם הלקוח), תשלומי מנויים ובוסטים, ופרטי החיוב של עסקים (שם, מספר עוסק, כתובת). פרטי הקשר (טלפון, אימייל, כתובת משלוח) נמחקים.</p>
+    </div>
+    <p>פניות (לידים) נשמרות ללא שם, טלפון, אימייל והודעה, כיוון שהן קשורות לחשבונית של נותן השירות. דירוגים נשמרים ללא זיהוי, כדי לשמור על ממוצע הדירוג.</p>
+  </div>
+
+  <div class="card">
+    <h2>מוכרים עם הזמנות פתוחות</h2>
+    <p>אם יש לכם הזמנה ששולמה וטרם נמסרה, יש להשלים או לבטל אותה לפני המחיקה, או לפנות אלינו ב-<a href="mailto:support@cupidog.app">support@cupidog.app</a>.</p>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════ FRENCH ═══ -->
+<div class="lang-content active" data-lang="fr" id="content-fr">
+  <div class="card">
+    <h2>Supprimer votre compte CupiDog</h2>
+    <p>Cette page explique comment supprimer votre compte CupiDog et les données associées, avec ou sans l'application.</p>
+  </div>
+
+  <div class="card">
+    <h2>1. Depuis l'application</h2>
+    <ol>
+      <li>Ouvrez l'application CupiDog.</li>
+      <li>Allez dans <strong>Paramètres</strong>.</li>
+      <li>Appuyez sur <strong>Supprimer mon compte</strong>, puis confirmez.</li>
+    </ol>
+    <p>Pour votre sécurité, il peut vous être demandé de vous reconnecter avant la suppression.</p>
+  </div>
+
+  <div class="card">
+    <h2>2. Sans l'application</h2>
+    <p>Envoyez un e-mail à <a href="mailto:support@cupidog.app?subject=Suppression%20de%20compte%20CupiDog">support@cupidog.app</a> avec l'objet <strong>« Suppression de compte »</strong> :</p>
+    <ul>
+      <li>depuis l'adresse e-mail de votre compte, <strong>ou</strong></li>
+      <li>en indiquant le numéro de téléphone utilisé pour l'inscription.</li>
+    </ul>
+    <p>Nous vérifions que le compte vous appartient, puis nous le supprimons <strong>sous 30 jours au plus</strong> (en général sous 48 heures). Vous recevez une confirmation par e-mail.</p>
+    <a class="button" href="mailto:support@cupidog.app?subject=Suppression%20de%20compte%20CupiDog">Envoyer ma demande</a>
+  </div>
+
+  <div class="card">
+    <h2>Ce qui est supprimé</h2>
+    <ul>
+      <li>votre compte, votre profil, vos photos et vos chiens ;</li>
+      <li>vos likes, vos matchs et vos conversations (la conversation est supprimée aussi pour l'autre personne) ;</li>
+      <li>vos services, produits, boosts en cours et votre code de parrainage ;</li>
+      <li>vos documents professionnels (teoudat osek, justificatifs, logo) et la carte enregistrée pour les paiements.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Ce qui est conservé, et combien de temps</h2>
+    <div class="highlight">
+      <p>Les pièces comptables sont conservées <strong>7 ans</strong>, comme l'exige la loi : factures, commandes (montant, articles, date et nom du client), paiements d'abonnements et de boosts, et identité de facturation des professionnels (nom, numéro d'osek, adresse). Les coordonnées (téléphone, e-mail, adresse de livraison) sont effacées.</p>
+    </div>
+    <p>Les demandes (leads) sont conservées sans nom, téléphone, e-mail ni message, car elles sont liées à la facture du prestataire. Les notes sont conservées sans identité, pour garder la moyenne juste.</p>
+  </div>
+
+  <div class="card">
+    <h2>Vendeurs avec des commandes en cours</h2>
+    <p>Si vous avez une commande payée et pas encore livrée, terminez-la ou annulez-la avant la suppression, ou écrivez-nous à <a href="mailto:support@cupidog.app">support@cupidog.app</a>.</p>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════ ENGLISH ═══ -->
+<div class="lang-content" data-lang="en" id="content-en">
+  <div class="card">
+    <h2>Delete your CupiDog account</h2>
+    <p>This page explains how to delete your CupiDog account and its associated data, with or without the app.</p>
+  </div>
+
+  <div class="card">
+    <h2>1. In the app</h2>
+    <ol>
+      <li>Open the CupiDog app.</li>
+      <li>Go to <strong>Settings</strong>.</li>
+      <li>Tap <strong>Delete my account</strong> and confirm.</li>
+    </ol>
+    <p>For your security, you may be asked to sign in again before the deletion.</p>
+  </div>
+
+  <div class="card">
+    <h2>2. Without the app</h2>
+    <p>Send an email to <a href="mailto:support@cupidog.app?subject=CupiDog%20account%20deletion">support@cupidog.app</a> with the subject <strong>"Account deletion"</strong>:</p>
+    <ul>
+      <li>from the email address of your account, <strong>or</strong></li>
+      <li>stating the phone number you signed up with.</li>
+    </ul>
+    <p>We check that the account is yours, then delete it <strong>within 30 days at most</strong> (usually within 48 hours). You receive a confirmation by email.</p>
+    <a class="button" href="mailto:support@cupidog.app?subject=CupiDog%20account%20deletion">Send my request</a>
+  </div>
+
+  <div class="card">
+    <h2>What is deleted</h2>
+    <ul>
+      <li>your account, profile, photos and dogs;</li>
+      <li>your likes, matches and conversations (the conversation is also deleted for the other person);</li>
+      <li>your services, products, active boosts and referral code;</li>
+      <li>your professional documents (teudat osek, certificates, logo) and the card saved for payments.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>What is kept, and for how long</h2>
+    <div class="highlight">
+      <p>Accounting records are kept for <strong>7 years</strong>, as required by law: invoices, orders (amount, items, date and customer name), subscription and boost payments, and the billing identity of professionals (name, osek number, address). Contact details (phone, email, delivery address) are erased.</p>
+    </div>
+    <p>Service requests (leads) are kept without name, phone, email or message, because they are linked to the provider's invoice. Ratings are kept without identity, so that averages stay accurate.</p>
+  </div>
+
+  <div class="card">
+    <h2>Sellers with open orders</h2>
+    <p>If you have an order that is paid but not yet delivered, complete or cancel it before deleting your account, or contact us at <a href="mailto:support@cupidog.app">support@cupidog.app</a>.</p>
+  </div>
+</div>
+
+<footer>
+  🐾 CupiDog &nbsp;·&nbsp; <a href="mailto:support@cupidog.app">support@cupidog.app</a> &nbsp;·&nbsp; <a href="https://cupidog.app">cupidog.app</a>
+</footer>
+
+<script>
+  function setLang(lang) {
+    document.querySelectorAll('.lang-content').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.lang-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById('content-' + lang).classList.add('active');
+    document.getElementById('btn-' + lang).classList.add('active');
+    document.documentElement.lang = lang;
+  }
+  // Langue choisie par l'adresse : delete-account.html#he, #fr ou #en
+  var hashLang = (location.hash || '').replace('#', '');
+  if (['he', 'fr', 'en'].indexOf(hashLang) !== -1) setLang(hashLang);
+</script>
+</body>
+</html>
