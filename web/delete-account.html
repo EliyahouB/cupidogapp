@@ -42,6 +42,7 @@
   <button class="lang-btn" onclick="setLang('he')" id="btn-he">עב</button>
   <button class="lang-btn active" onclick="setLang('fr')" id="btn-fr">FR</button>
   <button class="lang-btn" onclick="setLang('en')" id="btn-en">EN</button>
+  <button class="lang-btn" onclick="setLang('ru')" id="btn-ru">RU</button>
 </div>
 
 <!-- ═══════════════════════════════════════════ HEBREW ═══ -->
@@ -200,6 +201,58 @@
   </div>
 </div>
 
+<!-- ═══════════════════════════════════════════ RUSSIAN ═══ -->
+<div class="lang-content" data-lang="ru" id="content-ru">
+  <div class="card">
+    <h2>Удаление аккаунта CupiDog</h2>
+    <p>На этой странице объясняется, как удалить аккаунт CupiDog и связанные с ним данные — с приложением или без него.</p>
+  </div>
+
+  <div class="card">
+    <h2>1. В приложении</h2>
+    <ol>
+      <li>Откройте приложение CupiDog.</li>
+      <li>Перейдите в <strong>Настройки</strong>.</li>
+      <li>Нажмите <strong>Удалить мой аккаунт</strong> и подтвердите.</li>
+    </ol>
+    <p>В целях безопасности перед удалением вас могут попросить войти снова.</p>
+  </div>
+
+  <div class="card">
+    <h2>2. Без приложения</h2>
+    <p>Отправьте письмо на <a href="mailto:support@cupidog.app?subject=%D0%A3%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B0%D0%BA%D0%BA%D0%B0%D1%83%D0%BD%D1%82%D0%B0%20CupiDog">support@cupidog.app</a> с темой <strong>«Удаление аккаунта»</strong>:</p>
+    <ul>
+      <li>с адреса электронной почты вашего аккаунта, <strong>или</strong></li>
+      <li>указав номер телефона, с которым вы регистрировались.</li>
+    </ul>
+    <p>Мы проверим, что аккаунт принадлежит вам, и удалим его <strong>не позднее чем через 30 дней</strong> (обычно в течение 48 часов). Вы получите подтверждение по электронной почте.</p>
+    <a class="button" href="mailto:support@cupidog.app?subject=%D0%A3%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B0%D0%BA%D0%BA%D0%B0%D1%83%D0%BD%D1%82%D0%B0%20CupiDog">Отправить запрос</a>
+  </div>
+
+  <div class="card">
+    <h2>Что удаляется</h2>
+    <ul>
+      <li>ваш аккаунт, профиль, фотографии и собаки;</li>
+      <li>ваши лайки, совпадения и диалоги (диалог удаляется и у другого участника);</li>
+      <li>ваши услуги, товары, активные бусты и реферальный код;</li>
+      <li>ваши профессиональные документы (теудат осек, сертификаты, логотип) и карта, сохранённая для платежей.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Что сохраняется и как долго</h2>
+    <div class="highlight">
+      <p>Бухгалтерские документы хранятся <strong>7 лет</strong>, как того требует закон: счета, заказы (сумма, товары, дата и имя клиента), оплаты подписок и бустов, а также платёжные реквизиты специалистов и продавцов (название, номер осек, адрес). Контактные данные (телефон, email, адрес доставки) удаляются.</p>
+    </div>
+    <p>Заявки (лиды) сохраняются без имени, телефона, email и сообщения, так как они связаны со счётом специалиста. Оценки сохраняются без указания автора, чтобы средний рейтинг оставался точным.</p>
+  </div>
+
+  <div class="card">
+    <h2>Продавцы с открытыми заказами</h2>
+    <p>Если у вас есть оплаченный, но ещё не доставленный заказ, завершите или отмените его перед удалением аккаунта либо напишите нам на <a href="mailto:support@cupidog.app">support@cupidog.app</a>.</p>
+  </div>
+</div>
+
 <footer>
   🐾 CupiDog &nbsp;·&nbsp; <a href="mailto:support@cupidog.app">support@cupidog.app</a> &nbsp;·&nbsp; <a href="https://cupidog.app">cupidog.app</a>
 </footer>
@@ -212,9 +265,9 @@
     document.getElementById('btn-' + lang).classList.add('active');
     document.documentElement.lang = lang;
   }
-  // Langue choisie par l'adresse : delete-account.html#he, #fr ou #en
+  // Langue choisie par l'adresse : delete-account.html#he, #fr, #en ou #ru
   var hashLang = (location.hash || '').replace('#', '');
-  if (['he', 'fr', 'en'].indexOf(hashLang) !== -1) setLang(hashLang);
+  if (['he', 'fr', 'en', 'ru'].indexOf(hashLang) !== -1) setLang(hashLang);
 </script>
 </body>
 </html>
