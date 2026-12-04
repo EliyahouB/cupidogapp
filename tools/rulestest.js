@@ -173,6 +173,47 @@ cases.push(
   tc("Suppression: l'intéressé lit l'archive", "DENY", "get", "deleted_accounts_archive/" + U, au(U), null, { companyName: "X" }),
   tc("Suppression: l'app écrit dans l'archive", "DENY", "create", "deleted_accounts_archive/" + U, au(U), { companyName: "X" }),
 );
+
+// ===== Cas ajoutés le 04.12.2026 : refonte des prestataires (étape 2) =====
+// Compte pro tel que l'ancienne inscription (InscriptionPro) le crée
+const legacyPro = { userId: U, activityType: "service_provider", serviceCategory: "toiletteur", subscriptionPlan: "pro",
+  companyName: "X", status: "awaiting_token", tranzilaToken: null, approvedAt: null, rejectedAt: null, rejectionReason: null };
+const approvedPro = { ...legacyPro, status: "approved", subscriptionPlan: "decouverte", tranzilaToken: "tok", cardOnFile: true, cardLastFourDigits: "1234" };
+const proGet = (data) => [existsMock("professional_accounts/" + U, true), getMock("professional_accounts/" + U, data)];
+const newService = { providerId: U, category: "toiletteur", businessName: "X", description: "d", abonnement: "pro_plus", ranking: 100,
+  rating: 0, reviewsCount: 0, status: "active", leadPrices: { pro: 35, pro_plus: 26 } };
+const svc = { ...newService, providerId: "P1", abonnement: "decouverte", ranking: 10 };
+cases.push(
+  // Compte pro
+  tc("Pro: création par l'ancienne inscription", "ALLOW", "create", "professional_accounts/" + U, au(U), legacyPro),
+  tc("Pro: création avec autoApproved", "DENY", "create", "professional_accounts/" + U, au(U), { ...legacyPro, autoApproved: true }),
+  tc("Pro: création avec cardOnFile", "DENY", "create", "professional_accounts/" + U, au(U), { ...legacyPro, cardOnFile: true }),
+  tc("Pro: ancien PaymentScreen (fusion, statut pending inchangé)", "ALLOW", "update", "professional_accounts/" + U, au(U),
+    { ...legacyPro, status: "pending", tranzilaToken: "tok", cardOnFile: true, cardLastFourDigits: "1234", subscriptionPlan: "pro+" },
+    { ...legacyPro, status: "pending", tranzilaToken: "tok", cardOnFile: true, cardLastFourDigits: "1234", subscriptionPlan: "decouverte" }),
+  tc("Pro: catégorie changée avant approbation", "ALLOW", "update", "professional_accounts/" + U, au(U), { ...legacyPro, serviceCategory: "pension" }, legacyPro),
+  tc("Pro approuvé: se déclare vétérinaire", "DENY", "update", "professional_accounts/" + U, au(U), { ...approvedPro, serviceCategory: "veterinaire" }, approvedPro),
+  tc("Pro approuvé: change d'activité", "DENY", "update", "professional_accounts/" + U, au(U), { ...approvedPro, activityType: "seller" }, approvedPro),
+  tc("Pro approuvé: offre vide -> pro_plus", "DENY", "update", "professional_accounts/" + U, au(U), { ...approvedPro, subscriptionPlan: "pro_plus" }, { ...approvedPro, subscriptionPlan: null }),
+  tc("Pro: se donne une période payée (planPaidUntil)", "DENY", "update", "professional_accounts/" + U, au(U), { ...approvedPro, planPaidUntil: "2030-01-01T00:00:00Z" }, approvedPro),
+  tc("Pro: change l'offre demandée (requestedPlan)", "DENY", "update", "professional_accounts/" + U, au(U), { ...approvedPro, requestedPlan: "pro_plus" }, { ...approvedPro, requestedPlan: "pro" }),
+  tc("Pro approuvé: change son téléphone", "ALLOW", "update", "professional_accounts/" + U, au(U), { ...approvedPro, phone: "+972500000001" }, approvedPro),
+  // Création de service
+  tc("Service: catégorie du compte, carte enregistrée", "ALLOW", "create", "marketplace_services/s9", au(U), newService, null, { mocks: proGet(approvedPro) }),
+  tc("Service: autre catégorie que le compte", "DENY", "create", "marketplace_services/s9", au(U), { ...newService, category: "veterinaire" }, null, { mocks: proGet(approvedPro) }),
+  tc("Service: compte approuvé sans carte", "DENY", "create", "marketplace_services/s9", au(U), newService, null, { mocks: proGet({ ...approvedPro, tranzilaToken: null, cardOnFile: false }) }),
+  tc("Service: compte en attente (vétérinaire)", "DENY", "create", "marketplace_services/s9", au(U), { ...newService, category: "veterinaire" }, null, { mocks: proGet({ ...approvedPro, status: "pending", serviceCategory: "veterinaire" }) }),
+  tc("Service: vendeur (pas de catégorie de service)", "DENY", "create", "marketplace_services/s9", au(U), newService, null, { mocks: proGet({ ...approvedPro, activityType: "seller", serviceCategory: null }) }),
+  // Modification de service
+  tc("Service: le prestataire change sa description", "ALLOW", "update", "marketplace_services/S1", au("P1"), { ...svc, description: "Nouvelle" }, svc),
+  tc("Service: le prestataire change la catégorie", "DENY", "update", "marketplace_services/S1", au("P1"), { ...svc, category: "veterinaire" }, svc),
+  tc("Service: le prestataire se met en pro_plus", "DENY", "update", "marketplace_services/S1", au("P1"), { ...svc, abonnement: "pro_plus" }, svc),
+  tc("Service: le prestataire change son classement", "DENY", "update", "marketplace_services/S1", au("P1"), { ...svc, ranking: 100 }, svc),
+  tc("Service: le prestataire change les prix des leads", "DENY", "update", "marketplace_services/S1", au("P1"), { ...svc, leadPrices: { pro: 1, pro_plus: 1 } }, svc),
+  tc("Service: le prestataire le désactive", "ALLOW", "update", "marketplace_services/S1", au("P1"), { ...svc, status: "inactive" }, svc),
+  tc("Service: le prestataire sort d'une suspension", "DENY", "update", "marketplace_services/S1", au("P1"),
+    { ...svc, status: "active", suspendedReason: "category_mismatch" }, { ...svc, status: "suspended", suspendedReason: "category_mismatch" }),
+);
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");
   auth.setRefreshToken(cfg.tokens.refresh_token);

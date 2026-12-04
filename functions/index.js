@@ -387,75 +387,99 @@ const resolveTranzilaToken = (tranzilaData) => {
 // FUNCTION 1 : Nouveau compte professionnel créé
 // (Alerte Admin + Email de Bienvenue Client)
 // ========================================
+// Libellé d'une offre pour les e-mails (Découverte incluse)
+function proPlanLabel(plan) {
+  const p = String(plan || "").toLowerCase();
+  if (p === "pro") return "PRO (159₪/mois)";
+  if (p === "pro+" || p === "pro_plus") return "PRO+ (299₪/mois)";
+  if (p === "decouverte") return "Découverte (0₪/mois, 65₪ par lead)";
+  return null;
+}
+
+// E-mail (et WhatsApp) à l'admin pour un nouveau compte pro. Textes échappés (04.12.2026).
+async function notifyAdminNewProAccount(userId, data) {
+  const companyName = cleanText(data.companyName || "Inconnu", 120);
+  const clientEmail = data.email || data.userEmail || "";
+  const status = data.status || "awaiting_token";
+  const autoApproved = data.autoApproved === true && status === "approved";
+  const requested = proPlanLabel(data.requestedPlan || data.subscriptionPlan);
+  const title = autoApproved
+    ? "Nouveau compte professionnel (activé automatiquement)"
+    : (data.reviewReason === "veterinarian" ? "Nouveau compte professionnel à valider (vétérinaire)" : "Nouveau compte professionnel à valider");
+
+  const html = `
+    <h2>${escapeHtml(title)}</h2>
+    <p><strong>Type :</strong> ${data.activityType === "service_provider" ? "Prestataire de services" : "Vendeur de produits"}</p>
+    <p><strong>Entreprise :</strong> ${escapeHtml(companyName)}</p>
+    <p><strong>Email :</strong> ${escapeHtml(clientEmail || "Non renseigné")}</p>
+    <p><strong>Téléphone :</strong> ${escapeHtml(data.phone || "Non renseigné")}</p>
+    ${data.serviceCategory ? `<p><strong>Catégorie :</strong> ${escapeHtml(data.serviceCategory)}</p>` : ""}
+    ${requested ? `<p><strong>Offre demandée :</strong> ${escapeHtml(requested)} — offre appliquée : Découverte tant que le premier mois n'est pas payé</p>` : ""}
+    <p><strong>Adresse :</strong> ${escapeHtml(data.address?.street || "")}, ${escapeHtml(data.address?.city || "")}</p>
+    <p><strong>Statut :</strong> ${escapeHtml(status)}</p>
+    <hr>
+    ${autoApproved
+      ? "<p>Aucune action nécessaire : le compte a été activé par le serveur.</p>"
+      : `<p><strong>👉 Valider le compte :</strong></p>
+         <p>Firebase Console → professional_accounts → ${escapeHtml(userId)}</p>
+         <p>Change <code>status: "pending"</code> en <code>status: "approved"</code></p>`}
+    <hr>
+    <p><em>Email envoyé automatiquement par CupiDog</em></p>
+  `;
+
+  const promises = [transporter.sendMail({
+    from: "CupiDog <" + gmailEmail + ">",
+    to: gmailEmail,
+    subject: `🔔 ${title} - ${companyName}`,
+    html,
+  })];
+
+  if (client && twilioFrom && adminPhone) {
+    promises.push(client.messages.create({
+      from: twilioFrom,
+      to: adminPhone,
+      body: cleanText(`🐾 CupiDog : ${title} : ${companyName}`, 300),
+    }));
+  }
+  await Promise.all(promises);
+}
+
+// Correction du 04.12.2026 : textes échappés, offre Découverte, statut (activé automatiquement / à valider).
+// L'e-mail de bienvenue « dossier en cours de révision » n'est envoyé que si le compte n'est pas déjà
+// activé ; l'e-mail « compte activé » est envoyé par onProfessionalAccountWrite.
 exports.onNewProfessionalAccount = functions.firestore
   .document("professional_accounts/{userId}")
   .onCreate(async (snap, context) => {
-    const data = snap.data();
+    const data = snap.data() || {};
     const userId = context.params.userId;
-    const companyName = data.companyName || "Inconnu";
-    const clientEmail = data.email;
-
-    // 1. EMAIL POUR TOI (ADMIN)
-    const adminMailOptions = {
-      from: "CupiDog <" + gmailEmail + ">",
-      to: gmailEmail,
-      subject: `🔔 Nouveau compte professionnel - ${companyName}`,
-      html: `
-        <h2>Nouveau compte professionnel à valider</h2>
-        <p><strong>Type :</strong> ${data.activityType === "service_provider" ? "Prestataire de services" : "Vendeur de produits"}</p>
-        <p><strong>Entreprise :</strong> ${companyName}</p>
-        <p><strong>Email :</strong> ${clientEmail}</p>
-        <p><strong>Téléphone :</strong> ${data.phone || "Non renseigné"}</p>
-        ${data.serviceCategory ? `<p><strong>Catégorie :</strong> ${data.serviceCategory}</p>` : ""}
-        ${data.subscriptionPlan ? `<p><strong>Abonnement :</strong> ${data.subscriptionPlan === "pro" ? "PRO (159₪/mois)" : "PRO+ (299₪/mois)"}</p>` : ""}
-        <p><strong>Adresse :</strong> ${data.address?.street || ""}, ${data.address?.city || ""}</p>
-        <hr>
-        <p><strong>👉 Valider le compte :</strong></p>
-        <p>Va sur Firebase Console → professional_accounts → ${userId}</p>
-        <p>Change <code>status: "pending"</code> en <code>status: "approved"</code></p>
-        <hr>
-        <p><em>Email envoyé automatiquement par CupiDog</em></p>
-      `,
-    };
-
-    // 2. EMAIL DE BIENVENUE POUR LE CLIENT (PRO)
-    const welcomeMailOptions = {
-      from: "CupiDog <" + gmailEmail + ">",
-      to: clientEmail,
-      subject: `Bienvenue chez CupiDog, ${companyName} ! 🐾`,
-      html: `
-        <div style="font-family: sans-serif; line-height: 1.6;">
-          <h1 style="color: #FF6B6B;">Bienvenue dans l'aventure CupiDog !</h1>
-          <p>Bonjour <strong>${companyName}</strong>,</p>
-          <p>Merci pour votre inscription en tant que professionnel. Votre dossier est actuellement en cours de révision par notre équipe.</p>
-          <p><strong>Prochaine étape :</strong> Une fois votre profil validé, vous recevrez une notification et vous pourrez commencer à proposer vos services ou produits sur l'application.</p>
-          <br>
-          <p>À très vite,</p>
-          <p>L'équipe CupiDog 🐾</p>
-        </div>
-      `,
-    };
+    const companyName = cleanText(data.companyName || "", 120);
+    const clientEmail = data.email || data.userEmail || "";
 
     try {
-      const promises = [
-        transporter.sendMail(adminMailOptions),
-        transporter.sendMail(welcomeMailOptions),
-      ];
+      await notifyAdminNewProAccount(userId, data);
 
-      // WhatsApp seulement si Twilio configuré
-      if (client && twilioFrom && adminPhone) {
-        promises.push(client.messages.create({
-          from: twilioFrom,
-          to: adminPhone,
-          body: `🐾 *CupiDog Alert* \n\nNouveau compte pro : *${companyName}*\nEmail : ${clientEmail}\n\nUn email de bienvenue a été envoyé au client.`
-        }));
+      if (data.status !== "approved" && clientEmail && EMAIL_REGEX.test(String(clientEmail).trim())) {
+        await transporter.sendMail({
+          from: "CupiDog <" + gmailEmail + ">",
+          to: String(clientEmail).trim(),
+          subject: `Bienvenue chez CupiDog, ${companyName || "professionnel"} ! 🐾`,
+          html: `
+            <div style="font-family: sans-serif; line-height: 1.6;">
+              <h1 style="color: #FF6B6B;">Bienvenue dans l'aventure CupiDog !</h1>
+              <p>Bonjour <strong>${escapeHtml(companyName)}</strong>,</p>
+              <p>Merci pour votre inscription en tant que professionnel. Votre dossier est actuellement en cours de révision par notre équipe.</p>
+              <p><strong>Prochaine étape :</strong> Une fois votre profil validé, vous recevrez une notification et vous pourrez commencer à proposer vos services ou produits sur l'application.</p>
+              <br>
+              <p>À très vite,</p>
+              <p>L'équipe CupiDog 🐾</p>
+            </div>
+          `,
+        });
       }
-
-      await Promise.all(promises);
-      console.log("✅ Notifications Admin + Bienvenue Client envoyées :", companyName);
+      console.log(`✅ Notifications nouveau compte pro envoyées (${userId.slice(0, 4)}…)`);
       return null;
     } catch (error) {
-      console.error("❌ Erreur lors des notifications :", error);
+      console.error("❌ Erreur lors des notifications :", error.message);
       return null;
     }
   });
@@ -1416,7 +1440,9 @@ exports.processLeadPayment = functions.firestore
       }
 
       const providerData = providerDoc.data() || {};
-      const plan = normalizeProPlan(providerData.subscriptionPlan);
+      // Offre réellement appliquée (04.12.2026) : Découverte tant que le premier mois n'est pas payé
+      // Ancien calcul : const plan = normalizeProPlan(providerData.subscriptionPlan);
+      const plan = effectiveProPlan(providerData);
 
       // Catégorie lue dans le service (jamais dans le lead) ;
       // le service doit appartenir au pro facturé.
@@ -3021,3 +3047,468 @@ exports.purgeExpiredAccountArchives = functions.pubsub
       return null;
     }
   });
+
+// ========================================
+// REFONTE DES PRESTATAIRES — ÉTAPE 2, CÔTÉ SERVEUR (04.12.2026)
+// - submitProApplication : fiche pro + carte, écrite entièrement par le serveur ;
+//   vétérinaires en validation manuelle, autres catégories activées automatiquement.
+// - updateProCard : ajout ou remplacement de la carte d'un pro (sans renvoyer le token).
+// - onProfessionalAccountWrite : offre appliquée (Découverte tant que le premier mois n'est
+//   pas payé), passage du profil en pro, code de parrainage, e-mail « compte activé ».
+// - onServiceWrite : catégorie, offre, classement et prix des leads d'un service fixés par
+//   le serveur ; service suspendu si sa catégorie n'est pas celle du compte pro.
+// ========================================
+
+const PRO_CATEGORIES = Object.keys(LEAD_PRICES);
+const PLAN_RANKING = { pro_plus: 100, pro: 50, decouverte: 10 };
+
+// Offre réellement appliquée : Pro / Pro+ seulement pendant une période payée (planPaidUntil,
+// écrit plus tard par le débit mensuel) ; sinon Découverte.
+function effectiveProPlan(pro) {
+  const plan = normalizeProPlan(pro && pro.subscriptionPlan);
+  if (plan === "decouverte") return plan;
+  const paidUntil = pro.planPaidUntil && pro.planPaidUntil.toMillis ? pro.planPaidUntil.toMillis() : 0;
+  return paidUntil > Date.now() ? plan : "decouverte";
+}
+
+// Contrôle de Luhn (cartes de 13 à 19 chiffres)
+function luhnValid(digits) {
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = Number(digits[i]);
+    if (double) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+// Carte : 8 ou 9 chiffres (Isracard israélienne, sans Luhn) ou 13 à 19 chiffres (Luhn) ;
+// date MM/AA non dépassée ; CVV de 3 ou 4 chiffres. Lève une erreur "invalid_card" sinon.
+function validateCardInput(card) {
+  const ccno = String((card && card.cardNumber) || "").replace(/[\s-]/g, "");
+  const expiry = String((card && card.expiryDate) || "").replace(/\s/g, "");
+  const cvv = String((card && card.cvv) || "").trim();
+  const invalid = (reason) => new functions.https.HttpsError("invalid-argument", `invalid_card:${reason}`);
+
+  if (!/^\d+$/.test(ccno)) throw invalid("number");
+  const isracard = ccno.length === 8 || ccno.length === 9;
+  if (!isracard && (ccno.length < 13 || ccno.length > 19 || !luhnValid(ccno))) throw invalid("number");
+
+  const m = expiry.match(/^(\d{2})\/?(\d{2})$/);
+  if (!m) throw invalid("expiry");
+  const month = Number(m[1]);
+  const year = 2000 + Number(m[2]);
+  if (month < 1 || month > 12) throw invalid("expiry");
+  const endOfMonth = new Date(Date.UTC(year, month, 1));
+  if (endOfMonth.getTime() <= Date.now()) throw invalid("expiry");
+
+  if (!/^\d{3,4}$/.test(cvv)) throw invalid("cvv");
+  return { ccno, expdate: m[1] + m[2], cvv, cardHolder: cleanText((card && card.cardHolder) || "", 80) };
+}
+
+// Enregistrement de la carte chez Tranzila (même appel que registerProTranzilaToken).
+// Le token n'est jamais renvoyé à l'app.
+async function tokenizeCardWithTranzila({ ccno, expdate, cvv, cardHolder }) {
+  let tranzilaData;
+  if (process.env.TRANZILA_TEST_MODE === "true") {
+    console.log("⚠️ TRANZILA_TEST_MODE actif — tokenisation de carte simulée");
+    tranzilaData = { Response: "000", ConfirmationCode: "TEST-TOKEN-" + Date.now(), Token: "TEST_TOKEN_" + Date.now() };
+  } else {
+    const tranzilaPrivateKey = process.env.TRANZILA_PRIVATE_KEY;
+    if (!tranzilaPrivateKey) {
+      throw new functions.https.HttpsError("failed-precondition", "payment_not_configured");
+    }
+    const params = new URLSearchParams({
+      supplier: "cupidog",
+      TranzilaTK: "cupidogtok",
+      apikey: tranzilaPrivateKey,
+      sum: "0",
+      currency: "1",
+      ccno,
+      expdate,
+      mycvv: cvv,
+      cred_type: "1",
+      tranmode: "V",
+      response_return_format: "json",
+      card_holder: cardHolder || "",
+    });
+    try {
+      const response = await axios.post(
+        "https://secure5.tranzila.com/cgi-bin/tranzila71u.cgi",
+        params.toString(),
+        { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+      );
+      tranzilaData = typeof response.data === "string"
+        ? Object.fromEntries(new URLSearchParams(response.data))
+        : response.data;
+    } catch (err) {
+      console.error("Tranzila tokenisation :", err.message);
+      throw new functions.https.HttpsError("unavailable", "Payment gateway unreachable");
+    }
+  }
+
+  const responseCode = tranzilaData.Response || tranzilaData.response;
+  console.log(`Tranzila tokenisation : code ${responseCode}`);
+  if (responseCode !== "000") {
+    throw new functions.https.HttpsError("aborted", `payment_declined:${responseCode}`);
+  }
+  const token = resolveTranzilaToken(tranzilaData);
+  if (!token) {
+    throw new functions.https.HttpsError("internal", "No token returned by Tranzila");
+  }
+  return token;
+}
+
+// Valeurs qu'un service doit avoir d'après le compte pro de son propriétaire.
+// Renvoie { updates, suspendReason } ; updates est vide si tout est déjà conforme.
+function expectedServiceUpdates(service, pro) {
+  const updates = {};
+  let suspendReason = null;
+
+  if (!service.providerId) {
+    suspendReason = "orphan_service";
+  } else if (pro && pro.activityType === "service_provider" && pro.serviceCategory
+    && service.category !== pro.serviceCategory) {
+    suspendReason = "category_mismatch";
+  }
+
+  if (suspendReason) {
+    if (service.status !== "suspended") updates.status = "suspended";
+    if (service.suspendedReason !== suspendReason) updates.suspendedReason = suspendReason;
+  }
+
+  if (pro) {
+    const plan = effectiveProPlan(pro);
+    if (service.abonnement !== plan) updates.abonnement = plan;
+    if (service.ranking !== PLAN_RANKING[plan]) updates.ranking = PLAN_RANKING[plan];
+    const grid = LEAD_PRICES[service.category];
+    if (grid) {
+      const expected = { pro: grid.pro, pro_plus: grid.pro_plus, decouverte: DECOUVERTE_LEAD_PRICE };
+      const current = service.leadPrices || {};
+      if (current.pro !== expected.pro || current.pro_plus !== expected.pro_plus || current.decouverte !== expected.decouverte) {
+        updates.leadPrices = expected;
+      }
+    }
+  }
+  return { updates, suspendReason };
+}
+
+async function syncServiceWithProAccount(db, serviceRef, service, pro) {
+  const { updates, suspendReason } = expectedServiceUpdates(service, pro);
+  if (!Object.keys(updates).length) return false;
+  updates.serverSyncedAt = admin.firestore.FieldValue.serverTimestamp();
+  await serviceRef.update(updates);
+  if (updates.status === "suspended") {
+    console.log(`Service ${serviceRef.id} suspendu : ${suspendReason}`);
+    await sendAdminAlert("⚠️ CupiDog : service suspendu", [
+      `Service : ${serviceRef.id}`,
+      `Prestataire : ${service.providerId || "(aucun)"}`,
+      `Raison : ${suspendReason}`,
+    ]);
+  }
+  return true;
+}
+
+const PRO_APPROVED_MESSAGES = {
+  fr: { subject: "Votre compte professionnel CupiDog est activé", body: "Votre compte professionnel CupiDog est activé. Vous pouvez maintenant créer votre service dans l'application." },
+  en: { subject: "Your CupiDog professional account is active", body: "Your CupiDog professional account is now active. You can create your service in the app." },
+  he: { subject: "החשבון המקצועי שלך ב-CupiDog הופעל", body: "החשבון המקצועי שלך ב-CupiDog הופעל. אפשר ליצור עכשיו את השירות שלך באפליקציה." },
+  ru: { subject: "Ваш профессиональный аккаунт CupiDog активирован", body: "Ваш профессиональный аккаунт CupiDog активирован. Теперь вы можете создать свою услугу в приложении." },
+};
+
+async function sendProApprovedEmail(email, locale) {
+  if (!email || !gmailEmail || !EMAIL_REGEX.test(String(email).trim())) return;
+  const lang = String(locale || "").slice(0, 2).toLowerCase();
+  const chosen = PRO_APPROVED_MESSAGES[lang] ? [PRO_APPROVED_MESSAGES[lang]] : [PRO_APPROVED_MESSAGES.he, PRO_APPROVED_MESSAGES.en];
+  try {
+    await transporter.sendMail({
+      from: "CupiDog <" + gmailEmail + ">",
+      to: String(email).trim(),
+      subject: chosen.map((m) => m.subject).join(" / "),
+      html: `<div style="font-family:sans-serif;line-height:1.6;">${chosen.map((m) => `<p>${escapeHtml(m.body)}</p>`).join("")}</div>`,
+    });
+  } catch (err) {
+    console.error("E-mail compte pro activé :", err.message);
+  }
+}
+
+// Code de parrainage d'un pro, créé par le serveur s'il n'en a pas (même format que l'app)
+async function ensureReferralCode(db, uid, businessName) {
+  const existing = await db.collection("referrals").where("referrerId", "==", uid).limit(1).get();
+  if (!existing.empty) return existing.docs[0].data().code || null;
+
+  const clean = String(businessName || "").toUpperCase().replace(/[^A-Z0-9]/g, "").substring(0, 6);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const random = crypto.randomBytes(4).toString("hex").toUpperCase().substring(0, clean ? 4 : 6);
+    const code = clean + random;
+    const taken = await db.collection("referrals").where("code", "==", code).limit(1).get();
+    if (!taken.empty) continue;
+    await db.collection("referrals").add({
+      referrerId: uid,
+      code,
+      businessName: cleanText(businessName || "", 120),
+      points: 0,
+      totalReferrals: 0,
+      isFounder: true,
+      freeLeadsEarned: 0,
+      boostsEarned: 0,
+      freeMonthsEarned: 0,
+      createdBy: "server",
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return code;
+  }
+  throw new Error("Impossible de générer un code de parrainage unique");
+}
+
+// Profil passé en pro (seul le serveur peut écrire ces champs depuis C4)
+async function ensureProProfile(db, uid, pro) {
+  const activity = String(pro.activityType || "").toLowerCase();
+  let providerType = null;
+  if (activity === "service_provider") providerType = "prestataire";
+  else if (activity === "seller" || activity === "vendeur") providerType = "vendeur";
+  if (!providerType) return false;
+
+  const profileRef = db.collection("profiles").doc(uid);
+  const profileSnap = await profileRef.get();
+  if (!profileSnap.exists) return false;
+  const profile = profileSnap.data() || {};
+  const desired = { userType: "professionnel", providerType, providerStatus: "approved" };
+  const updates = {};
+  Object.entries(desired).forEach(([k, v]) => {
+    if (profile[k] !== v) updates[k] = v;
+  });
+  if (!Object.keys(updates).length) return false;
+  await profileRef.update(updates);
+  return true;
+}
+
+// ========================================
+// FUNCTION : Suivi d'un compte pro (création, approbation, offre, catégorie)
+// ========================================
+exports.onProfessionalAccountWrite = functions.firestore
+  .document("professional_accounts/{uid}")
+  .onWrite(async (change, context) => {
+    if (!change.after.exists) return null;
+    const uid = context.params.uid;
+    const db = admin.firestore();
+    const before = change.before.exists ? change.before.data() || {} : null;
+    let after = change.after.data() || {};
+
+    try {
+      // 1. Offre appliquée : Découverte tant que le premier mois n'est pas payé ; l'offre
+      //    demandée est gardée dans requestedPlan.
+      const updates = {};
+      if (after.activityType === "service_provider") {
+        const stored = normalizeProPlan(after.subscriptionPlan);
+        const effective = effectiveProPlan(after);
+        if (after.subscriptionPlan !== effective) {
+          updates.subscriptionPlan = effective;
+          if (stored !== "decouverte" && after.requestedPlan !== stored) updates.requestedPlan = stored;
+        }
+      }
+      const becameApproved = after.status === "approved" && (!before || before.status !== "approved");
+      if (becameApproved && !after.approvedAt) {
+        updates.approvedAt = admin.firestore.FieldValue.serverTimestamp();
+      }
+      if (Object.keys(updates).length) {
+        // Cette écriture relance la fonction ; la relance ne trouvera plus rien à corriger
+        // et ne refera pas les étapes d'approbation (le compte y est déjà « approved »).
+        await change.after.ref.update(updates);
+        after = { ...after, ...updates };
+      }
+
+      // 2. Profil, code de parrainage et e-mail à l'approbation
+      if (after.status === "approved" && (becameApproved || (before && before.activityType !== after.activityType))) {
+        await ensureProProfile(db, uid, after);
+      }
+      if (becameApproved) {
+        const businessName = after.companyName || after.businessName || "";
+        await ensureReferralCode(db, uid, businessName).catch((err) => console.error("Code de parrainage :", err.message));
+        const profileSnap = await db.collection("profiles").doc(uid).get();
+        const locale = profileSnap.exists ? profileSnap.data().locale : null;
+        await sendProApprovedEmail(after.email || after.userEmail, locale);
+        console.log(`Compte pro ${uid.slice(0, 4)}… activé`);
+      }
+      if (after.status === "rejected" && before && before.status !== "rejected") {
+        const profileRef = db.collection("profiles").doc(uid);
+        if ((await profileRef.get()).exists) await profileRef.update({ providerStatus: "rejected" });
+      }
+
+      // 3. Offre ou catégorie changée : services du pro remis en conformité
+      const planChanged = before && (before.subscriptionPlan !== after.subscriptionPlan
+        || String(before.planPaidUntil && before.planPaidUntil.toMillis ? before.planPaidUntil.toMillis() : "")
+          !== String(after.planPaidUntil && after.planPaidUntil.toMillis ? after.planPaidUntil.toMillis() : ""));
+      const categoryChanged = before && before.serviceCategory !== after.serviceCategory;
+      if (planChanged || categoryChanged) {
+        const services = await db.collection("marketplace_services").where("providerId", "==", uid).get();
+        for (const d of services.docs) {
+          await syncServiceWithProAccount(db, d.ref, d.data() || {}, after);
+        }
+      }
+      return null;
+    } catch (error) {
+      console.error("❌ Erreur onProfessionalAccountWrite:", error.message);
+      return null;
+    }
+  });
+
+// ========================================
+// FUNCTION : Service créé ou modifié — catégorie, offre, classement et prix fixés par le serveur
+// ========================================
+exports.onServiceWrite = functions.firestore
+  .document("marketplace_services/{serviceId}")
+  .onWrite(async (change) => {
+    if (!change.after.exists) return null;
+    try {
+      const db = admin.firestore();
+      const service = change.after.data() || {};
+      let pro = null;
+      if (typeof service.providerId === "string" && service.providerId && !service.providerId.includes("/")) {
+        const proSnap = await db.collection("professional_accounts").doc(service.providerId).get();
+        pro = proSnap.exists ? proSnap.data() || {} : null;
+      }
+      await syncServiceWithProAccount(db, change.after.ref, service, pro);
+      return null;
+    } catch (error) {
+      console.error("❌ Erreur onServiceWrite:", error.message);
+      return null;
+    }
+  });
+
+// ========================================
+// FUNCTION : Fiche pro d'un prestataire (nouvelle version de l'app)
+// Codes : already_registered, application_pending, invalid_profile:<champ>, invalid_card:<raison>,
+// payment_declined:<code>, payment_not_configured
+// ========================================
+exports.submitProApplication = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Authentication required");
+  }
+  const uid = context.auth.uid;
+  const db = admin.firestore();
+  const p = (data && data.proProfile) || {};
+  const invalid = (field) => new functions.https.HttpsError("invalid-argument", `invalid_profile:${field}`);
+
+  // 1. Compte existant
+  const proRef = db.collection("professional_accounts").doc(uid);
+  const existingSnap = await proRef.get();
+  const existing = existingSnap.exists ? existingSnap.data() || {} : null;
+  if (existing && existing.status === "approved") {
+    throw new functions.https.HttpsError("failed-precondition", "already_registered");
+  }
+  if (existing && existing.status === "pending" && existing.tranzilaToken) {
+    throw new functions.https.HttpsError("failed-precondition", "application_pending");
+  }
+
+  // 2. Fiche
+  const category = String(p.serviceCategory || "");
+  if (!PRO_CATEGORIES.includes(category)) throw invalid("serviceCategory");
+  const requestedPlan = normalizeProPlan(p.requestedPlan);
+  if (!["decouverte", "pro", "pro_plus"].includes(String(p.requestedPlan || "").toLowerCase().replace("pro+", "pro_plus"))) {
+    throw invalid("requestedPlan");
+  }
+  const companyName = cleanText(p.companyName, 120);
+  if (companyName.length < 2) throw invalid("companyName");
+  const phone = normalizePhone(p.phone);
+  if (!phone) throw invalid("phone");
+  const street = cleanText(p.street, 120);
+  const city = cleanText(p.city, 80);
+  if (!street || !city) throw invalid("address");
+  const osekNumber = String(p.osekNumber || "").replace(/\D/g, "");
+  const hpNumber = String(p.hpNumber || "").replace(/\D/g, "");
+  if (category !== "dogwalker" && osekNumber.length !== 9 && hpNumber.length !== 9) throw invalid("osekNumber");
+  const email = typeof p.email === "string" && EMAIL_REGEX.test(p.email.trim()) ? p.email.trim() : "";
+
+  // Fichiers : uniquement dans les dossiers Storage de l'utilisateur
+  const ownFile = (url, folder) => {
+    if (!url) return null;
+    const path = storagePathFromUrl(url);
+    return path && path.startsWith(`${folder}/${uid}/`) ? String(url) : undefined;
+  };
+  const logo = ownFile(p.logoUrl, "professional/logos");
+  const document = ownFile(p.documentUrl, "professional/documents");
+  if (logo === undefined) throw invalid("logoUrl");
+  if (document === undefined) throw invalid("documentUrl");
+  const isVet = category === "veterinaire";
+  if (isVet && !document) throw invalid("documentUrl");
+
+  // 3. Carte
+  const card = validateCardInput(data && data.card);
+  const token = await tokenizeCardWithTranzila(card);
+
+  // 4. Compte pro écrit par le serveur
+  const ts = admin.firestore.FieldValue.serverTimestamp();
+  const status = isVet ? "pending" : "approved";
+  const account = {
+    userId: uid,
+    activityType: "service_provider",
+    serviceCategory: category,
+    requestedPlan,
+    subscriptionPlan: "decouverte",
+    businessType: cleanText(p.businessType, 40) || null,
+    companyName,
+    osekNumber: osekNumber || null,
+    hpNumber: hpNumber || null,
+    address: { street, city, postalCode: cleanText(p.postalCode, 12) },
+    phone,
+    email,
+    requiresCertification: isVet,
+    logo,
+    teoudatOsek: document,
+    tranzilaToken: token,
+    cardOnFile: true,
+    cardLastFourDigits: card.ccno.slice(-4),
+    tokenRegisteredAt: ts,
+    status,
+    autoApproved: !isVet,
+    reviewReason: isVet ? "veterinarian" : null,
+    approvedAt: isVet ? null : ts,
+    rejectedAt: null,
+    rejectionReason: null,
+    submittedAt: ts,
+    source: "submitProApplication",
+    ...(existing ? {} : { createdAt: ts }),
+  };
+  await proRef.set(account, { merge: true });
+
+  // Compte déjà existant (ancien parcours inachevé) : onNewProfessionalAccount ne se déclenche
+  // pas, on prévient l'admin ici.
+  if (existing) {
+    await notifyAdminNewProAccount(uid, { ...existing, ...account }).catch((err) => console.error("Alerte admin :", err.message));
+  }
+
+  return { success: true, status, requestedPlan, effectivePlan: "decouverte", cardLastFourDigits: card.ccno.slice(-4) };
+});
+
+// ========================================
+// FUNCTION : Ajouter ou remplacer la carte d'un pro (obligatoire avant tout nouveau service)
+// ========================================
+exports.updateProCard = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Authentication required");
+  }
+  const uid = context.auth.uid;
+  const db = admin.firestore();
+  const proRef = db.collection("professional_accounts").doc(uid);
+  const proSnap = await proRef.get();
+  const pro = proSnap.exists ? proSnap.data() || {} : null;
+  if (!pro || !["approved", "pending"].includes(pro.status)) {
+    throw new functions.https.HttpsError("failed-precondition", "no_pro_account");
+  }
+
+  const card = validateCardInput(data && data.card);
+  const token = await tokenizeCardWithTranzila(card);
+  await proRef.update({
+    tranzilaToken: token,
+    cardOnFile: true,
+    cardLastFourDigits: card.ccno.slice(-4),
+    tokenRegisteredAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  return { success: true, cardLastFourDigits: card.ccno.slice(-4) };
+});

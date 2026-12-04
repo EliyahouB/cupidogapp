@@ -27,6 +27,11 @@ service cloud.firestore {
 			return request.resource.data.get(field, null) == resource.data.get(field, null);
 		}
 
+		// Compte pro de l'utilisateur connecté (refonte des prestataires, 04.12.2026)
+		function proAccountOfCaller() {
+			return get(/databases/$(database)/documents/professional_accounts/$(request.auth.uid)).data;
+		}
+
 		function isProfessional() {
 			return isSignedIn() && 
 						 exists(/databases/$(database)/documents/professional_accounts/$(request.auth.uid)) &&
@@ -253,8 +258,16 @@ service cloud.firestore {
 				resource.data.status == 'active' || 
 				resource.data.providerId == request.auth.uid
 			);
-			allow create: if isProfessional() && 
-											 request.auth.uid == request.resource.data.providerId;
+			// Ancienne règle de création (avant la refonte des prestataires, 04.12.2026) :
+			// allow create: if isProfessional() &&
+			// 								 request.auth.uid == request.resource.data.providerId;
+
+			// Refonte des prestataires : un service seulement dans la catégorie du compte pro,
+			// et seulement si une carte est enregistrée (token écrit par le serveur).
+			allow create: if isProfessional()
+				&& request.auth.uid == request.resource.data.providerId
+				&& request.resource.data.category == proAccountOfCaller().get('serviceCategory', null)
+				&& proAccountOfCaller().get('tranzilaToken', null) != null;
 			// Ancienne règle de modification (avant correction I6, 30.11.2026), conservée pour retour arrière :
 			// allow update: if isSignedIn() && (
 			// 	isAdmin() ||
@@ -264,11 +277,19 @@ service cloud.firestore {
 
 			// Correction I6 : la note et le nombre d'avis sont recalculés par le serveur (onReviewWrite) ;
 			// plus personne ne peut les écrire depuis l'app (ni un tiers, ni le prestataire).
+			// Complétée le 04.12.2026 : catégorie, offre, classement et prix fixés par le serveur
+			// (onServiceWrite) ; le prestataire peut seulement activer ou désactiver son service,
+			// jamais sortir d'une suspension.
+			// Version du 30.11.2026 : ... !affectedKeys().hasAny(['rating', 'reviewsCount', 'providerId'])
 			allow update: if isSignedIn() && (
 				isAdmin() ||
 				(request.auth.uid == resource.data.providerId
 					&& !request.resource.data.diff(resource.data).affectedKeys()
-							.hasAny(['rating', 'reviewsCount', 'providerId']))
+							.hasAny(['rating', 'reviewsCount', 'providerId', 'category', 'abonnement', 'ranking',
+								'leadPrices', 'suspendedReason', 'serverSyncedAt'])
+					&& (unchanged('status')
+						|| (resource.data.get('status', 'active') in ['active', 'inactive']
+							&& request.resource.data.get('status', null) in ['active', 'inactive'])))
 			);
 			allow delete: if isSignedIn() && request.auth.uid == resource.data.providerId;
 		}
@@ -466,10 +487,21 @@ service cloud.firestore {
 		// statut, token de carte et approbation non modifiables par le pro.
 		match /professional_accounts/{accountId} {
 			allow read: if isOwner(accountId) || isAdmin();
+			// Règle C3 du 16.11.2026, complétée le 04.12.2026 (refonte des prestataires) :
+			// - champs écrits par le serveur interdits à la création et non modifiables
+			//   (requestedPlan, planPaidUntil, autoApproved, reviewReason, carte) ;
+			// - une fois le compte approuvé, catégorie, activité et offre ne sont plus modifiables
+			//   par le pro (avant : l'offre restait modifiable si elle était vide).
+			// Ancienne fin de la règle de modification, conservée pour retour arrière :
+			// 	&& (unchanged('subscriptionPlan')
+			// 		|| resource.data.get('subscriptionPlan', null) == null
+			// 		|| resource.data.get('status', null) != 'approved'));
 			allow create: if isOwner(accountId)
 				&& request.resource.data.get('status', 'awaiting_token') in ['awaiting_token', 'pending']
 				&& request.resource.data.get('tranzilaToken', null) == null
-				&& request.resource.data.get('approvedAt', null) == null;
+				&& request.resource.data.get('approvedAt', null) == null
+				&& !request.resource.data.keys().hasAny(['requestedPlan', 'planPaidUntil', 'autoApproved',
+						'reviewReason', 'cardOnFile', 'cardLastFourDigits']);
 			allow update: if isAdmin() || (isOwner(accountId)
 				&& unchanged('status')
 				&& unchanged('tranzilaToken')
@@ -478,9 +510,12 @@ service cloud.firestore {
 				&& unchanged('approvedAt')
 				&& unchanged('rejectedAt')
 				&& unchanged('rejectionReason')
-				&& (unchanged('subscriptionPlan')
-					|| resource.data.get('subscriptionPlan', null) == null
-					|| resource.data.get('status', null) != 'approved'));
+				&& unchanged('requestedPlan')
+				&& unchanged('planPaidUntil')
+				&& unchanged('autoApproved')
+				&& unchanged('reviewReason')
+				&& (resource.data.get('status', null) != 'approved'
+					|| (unchanged('subscriptionPlan') && unchanged('serviceCategory') && unchanged('activityType'))));
 			allow delete: if false;
 		}
     
