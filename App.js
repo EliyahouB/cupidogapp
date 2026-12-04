@@ -56,6 +56,7 @@ import ProductDetails from "./screens/marketplace/boutique/ProductDetails";
 import CreateProduct from "./screens/marketplace/boutique/CreateProduct";
 import Cart from "./screens/marketplace/boutique/Cart";
 import InscriptionPro from "./screens/marketplace/professional/InscriptionPro";
+import AddProCard from "./screens/marketplace/professional/AddProCard";
 import ServicesHome from "./screens/marketplace/services/ServicesHome";
 import CreateService from "./screens/marketplace/services/CreateService";
 import Checkout from "./screens/marketplace/boutique/Checkout";
@@ -237,6 +238,7 @@ export default function App() {
                   <Stack.Screen name="HelpCenter" component={HelpCenter} />
                   <Stack.Screen name="Support" component={Support} />
                   <Stack.Screen name="InscriptionPro" component={InscriptionPro} />
+                  <Stack.Screen name="AddProCard" component={AddProCard} />
                   <Stack.Screen name="InviteFriends" component={InviteFriends} />
                   <Stack.Screen name="InvoiceDetails" component={InvoiceDetails} />
                   <Stack.Screen name="Terms" component={Terms} />
@@ -297,6 +299,7 @@ export default function App() {
                   <Stack.Screen name="HelpCenter" component={HelpCenter} />
                   <Stack.Screen name="Support" component={Support} />
                   <Stack.Screen name="InscriptionPro" component={InscriptionPro} />
+                  <Stack.Screen name="AddProCard" component={AddProCard} />
                   <Stack.Screen name="InviteFriends" component={InviteFriends} />
                   <Stack.Screen name="InvoiceDetails" component={InvoiceDetails} />
                   <Stack.Screen name="Terms" component={Terms} />

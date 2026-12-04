@@ -207,7 +207,7 @@ export default function BoutiqueHome({ navigation }) {
               <Text style={styles.infoText}>{i18n.t("seller_promo_text")}</Text>
               <TouchableOpacity 
                 style={styles.infoButton}
-                onPress={() => navigation.navigate("InscriptionPro")}
+                onPress={() => navigation.navigate("InscriptionPro", { activityType: "seller" })}
               >
                 <Text style={styles.infoButtonText}>{i18n.t("become_seller")} →</Text>
               </TouchableOpacity>

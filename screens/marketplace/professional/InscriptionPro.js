@@ -21,12 +21,29 @@ import { storage, db, auth } from "../../../config/firebase";
 import { doc, setDoc } from "firebase/firestore";
 import ScreenLayout from "../../../components/ScreenLayout";
 import i18n from "../../../utils/i18n";
+import ProApplication from "./ProApplication";
 
-export default function InscriptionPro({ navigation }) {
+// Point d'entrée unique de la fiche pro (refonte des écrans, lot 1, 04.12.2026) :
+// - prestataire (par défaut, ou { activityType: "service_provider" }) : nouvelle fiche ProApplication,
+//   envoyée au serveur (submitProApplication) ;
+// - vendeur ({ activityType: "seller" }) : parcours existant ci-dessous (LegacyInscriptionPro),
+//   traduit, sans carte, validation manuelle.
+export default function InscriptionPro(props) {
+  const activityType = props.route?.params?.activityType;
+  if (activityType === "seller") {
+    return <LegacyInscriptionPro {...props} />;
+  }
+  return <ProApplication {...props} />;
+}
+
+// Ancien écran (avant le 04.12.2026). Conservé : il sert au parcours vendeur ; son parcours
+// prestataire (carte via PaymentScreen) n'est plus ouvert par la nouvelle version.
+function LegacyInscriptionPro({ navigation, route }) {
   const user = auth.currentUser;
+  const lockedActivity = route?.params?.activityType || null;
 
   const [formData, setFormData] = useState({
-    activityType: "service_provider",
+    activityType: lockedActivity || "service_provider",
     serviceCategory: "veterinaire",
     businessType: "osek_patur",
     companyName: "",
@@ -228,13 +245,14 @@ export default function InscriptionPro({ navigation }) {
       };
 
       if (formData.activityType === "service_provider") {
+        // Textes autrefois écrits en dur en français (« Carte bancaire requise »…), traduits le 04.12.2026
         Alert.alert(
-          "Carte bancaire requise",
-          "Votre CB est requise pour activer votre compte pro. Vous ne serez débité qu'en cas de lead reçu ou d'achat de boost.",
+          i18n.t("cs_card_required_title"),
+          i18n.t("legacy_card_required_desc"),
           [
-            { text: "Annuler", style: "cancel" },
+            { text: i18n.t("cancel"), style: "cancel" },
             {
-              text: "Continuer",
+              text: i18n.t("continue"),
               onPress: () => navigation.navigate("PaymentScreen", {
                 mode: "register_token",
                 pendingProfessionalData: professionalData,
@@ -290,6 +308,8 @@ export default function InscriptionPro({ navigation }) {
             </Text>
           </View>
 
+          {/* Choix prestataire / vendeur masqué quand l'écran est ouvert avec un type précis */}
+          {!lockedActivity && (
           <View style={styles.inputGroup}>
             <Text style={styles.label}>{i18n.t("activity_type")} *</Text>
             <View style={styles.radioGroup}>
@@ -328,6 +348,7 @@ export default function InscriptionPro({ navigation }) {
               </TouchableOpacity>
             </View>
           </View>
+          )}
 
           {formData.activityType === "service_provider" && (
             <View style={styles.inputGroup}>
@@ -434,7 +455,7 @@ export default function InscriptionPro({ navigation }) {
                   size={24} 
                   color={formData.businessType === "osek_patur" ? "#1976D2" : "#9CA3AF"} 
                 />
-                <Text style={styles.radioText}>עוסק פטור (Osek Patur)</Text>
+                <Text style={styles.radioText}>{i18n.t("biz_osek_patur")}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -446,7 +467,7 @@ export default function InscriptionPro({ navigation }) {
                   size={24} 
                   color={formData.businessType === "osek_mursheh" ? "#1976D2" : "#9CA3AF"} 
                 />
-                <Text style={styles.radioText}>עוסק מורשה (Osek Mursheh)</Text>
+                <Text style={styles.radioText}>{i18n.t("biz_osek_mursheh")}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -458,7 +479,7 @@ export default function InscriptionPro({ navigation }) {
                   size={24} 
                   color={formData.businessType === "hevra" ? "#1976D2" : "#9CA3AF"} 
                 />
-                <Text style={styles.radioText}>חברה (Hevra - Ltd/LTD)</Text>
+                <Text style={styles.radioText}>{i18n.t("biz_hevra")}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -527,7 +548,7 @@ export default function InscriptionPro({ navigation }) {
 
               {formData.businessType === "hevra" && (
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>{i18n.t("hp_number")} (חברה) *</Text>
+                  <Text style={styles.label}>{i18n.t("hp_number")} ({i18n.t("biz_company_short")}) *</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="512345678"

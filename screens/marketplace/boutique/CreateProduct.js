@@ -63,7 +63,7 @@ export default function CreateProduct({ navigation }) {
             { text: i18n.t("cancel"), onPress: () => navigation.goBack(), style: "cancel" },
             { text: i18n.t("create_my_account"), onPress: () => {
               navigation.goBack();
-              navigation.navigate("InscriptionPro");
+              navigation.navigate("InscriptionPro", { activityType: "seller" });
             }}
           ]
         );

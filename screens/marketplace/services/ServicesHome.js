@@ -245,7 +245,7 @@ export default function ServicesHome({ navigation }) {
               </Text>
               <TouchableOpacity 
                 style={styles.infoButton}
-                onPress={() => navigation.navigate("InscriptionPro")}
+                onPress={() => navigation.navigate("InscriptionPro", { activityType: "service_provider" })}
               >
                 <Text style={styles.infoButtonText}>{i18n.t("become_provider")} →</Text>
               </TouchableOpacity>

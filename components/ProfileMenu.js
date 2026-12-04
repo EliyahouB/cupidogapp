@@ -12,7 +12,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import ScreenLayout from "./ScreenLayout";
 import { auth, db } from "../config/firebase";
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, getDoc, limit } from "firebase/firestore";
 import PremiumBadge from "./PremiumBadge";
 import { getReferralByUserId } from "../utils/referral";
 import i18n from "../utils/i18n";
@@ -26,6 +26,8 @@ export default function ProfileMenu({ navigation }) {
   const [userType, setUserType] = useState("particulier");
   const [providerType, setProviderType] = useState(null);
   const [referralPoints, setReferralPoints] = useState(0);
+  // Un pro qui a aussi des chiens garde « Mes chiens » dans son menu (04.12.2026)
+  const [hasDogs, setHasDogs] = useState(false);
   const [stats, setStats] = useState({
     leadsCount: 0,
     ordersCount: 0,
@@ -53,6 +55,15 @@ export default function ProfileMenu({ navigation }) {
         setAbonnement(data.abonnement || data.subscription || "gratuit");
         setUserType(data.userType || "particulier");
         setProviderType(data.providerType || null);
+        if (data.hasDog === true) setHasDogs(true);
+      }
+
+      // Chiens enregistrés (1 document suffit)
+      try {
+        const dogsSnap = await getDocs(query(collection(db, "users", user.uid, "dogs"), limit(1)));
+        if (!dogsSnap.empty) setHasDogs(true);
+      } catch (e) {
+        console.log("Erreur lecture chiens :", e);
       }
 
       const referral = await getReferralByUserId(user.uid);
@@ -368,8 +379,16 @@ export default function ProfileMenu({ navigation }) {
                 label={i18n.t("my_referral")}
                 badge={referralPoints > 0 ? referralPoints : null}
                 onPress={() => navigation.navigate("MyReferral")}
-                hideBorder
+                hideBorder={!hasDogs}
               />
+              {hasDogs && (
+                <MenuItem
+                  icon="dog"
+                  label={i18n.t("my_dogs")}
+                  onPress={() => navigation.navigate("MesChiens")}
+                  hideBorder
+                />
+              )}
             </View>
           </>
         )}
@@ -437,8 +456,16 @@ export default function ProfileMenu({ navigation }) {
                 icon="file-document"
                 label={i18n.t("my_invoices")}
                 onPress={() => navigation.navigate("MesFactures")}
-                hideBorder
+                hideBorder={!hasDogs}
               />
+              {hasDogs && (
+                <MenuItem
+                  icon="dog"
+                  label={i18n.t("my_dogs")}
+                  onPress={() => navigation.navigate("MesChiens")}
+                  hideBorder
+                />
+              )}
             </View>
           </>
         )}

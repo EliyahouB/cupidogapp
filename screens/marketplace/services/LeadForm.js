@@ -16,6 +16,7 @@ import ScreenLayout from "../../../components/ScreenLayout";
 import { auth } from "../../../config/firebase";
 import { createLead } from "../../../utils/marketplace";
 import i18n from "../../../utils/i18n";
+import { getLeadPrice } from "../../../utils/pricing";
 
 export default function LeadForm({ route, navigation }) {
   const { service } = route.params;
@@ -30,9 +31,13 @@ export default function LeadForm({ route, navigation }) {
   const [phonePrefix, setPhonePrefix] = useState("+972");
   const [loading, setLoading] = useState(false);
 
-  const leadPrice = service.abonnement === "pro_plus" 
-    ? service.leadPrices.pro_plus 
-    : service.leadPrices.pro;
+  // Prix indicatif (le montant débité est fixé par le serveur). Depuis le 04.12.2026 il est lu dans
+  // utils/pricing.js, ce qui couvre aussi l'offre Découverte (65 ₪).
+  // Ancien calcul :
+  // const leadPrice = service.abonnement === "pro_plus"
+  //   ? service.leadPrices.pro_plus
+  //   : service.leadPrices.pro;
+  const leadPrice = getLeadPrice(service.category, service.abonnement);
 
   const handleSubmit = () => {
     if (!formData.customerName.trim()) {

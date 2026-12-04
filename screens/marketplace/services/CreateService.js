@@ -21,9 +21,18 @@ import ScreenLayout from "../../../components/ScreenLayout";
 import { auth } from "../../../config/firebase";
 import { createService } from "../../../utils/marketplace";
 import i18n from "../../../utils/i18n";
+import { SERVICE_CATEGORIES, getLeadPrice, formatPrice, normalizePlan } from "../../../utils/pricing";
+
+// Refonte des écrans, lot 1 (04.12.2026) : la catégorie est celle du compte pro, l'offre est fixée
+// par le serveur, et une carte est obligatoire avant tout nouveau service. Les anciens choix
+// (catégorie libre, Pro / Pro+) sont conservés dans le code mais ne sont plus affichés.
+const SHOW_LEGACY_CHOICES = false;
 
 export default function CreateService({ navigation }) {
   const user = auth.currentUser;
+  // "loading" | "ready" | "no_card"
+  const [accountState, setAccountState] = useState("loading");
+  const [proAccount, setProAccount] = useState(null);
 
   const [formData, setFormData] = useState({
     category: "veterinaire",
@@ -51,6 +60,9 @@ export default function CreateService({ navigation }) {
 
   useEffect(() => {
     checkProfessionalAccount();
+    // Nouvelle vérification au retour de l'écran « Ma carte bancaire »
+    const unsubscribe = navigation.addListener("focus", checkProfessionalAccount);
+    return unsubscribe;
   }, []);
 
   const checkProfessionalAccount = async () => {
@@ -59,8 +71,9 @@ export default function CreateService({ navigation }) {
 
     try {
       const proDoc = await getDoc(doc(db, "professional_accounts", user.uid));
-      
-      if (!proDoc.exists()) {
+
+      // Compte absent ou inscription jamais terminée (ancien parcours) : fiche pro
+      if (!proDoc.exists() || proDoc.data().status === "awaiting_token") {
         Alert.alert(
           i18n.t("pro_account_required"),
           i18n.t("pro_account_required_desc"),
@@ -68,7 +81,7 @@ export default function CreateService({ navigation }) {
             { text: i18n.t("cancel"), onPress: () => navigation.goBack(), style: "cancel" },
             { text: i18n.t("create_account"), onPress: () => {
               navigation.goBack();
-              navigation.navigate("InscriptionPro");
+              navigation.navigate("InscriptionPro", { activityType: "service_provider" });
             }}
           ]
         );
@@ -94,6 +107,13 @@ export default function CreateService({ navigation }) {
         );
         return;
       }
+
+      // Compte approuvé : catégorie verrouillée sur celle du compte ; carte obligatoire
+      setProAccount(proData);
+      if (proData.serviceCategory) {
+        setFormData((f) => ({ ...f, category: proData.serviceCategory }));
+      }
+      setAccountState(proData.cardOnFile ? "ready" : "no_card");
     } catch (error) {
       console.error("Erreur checkProfessionalAccount:", error);
     }
@@ -163,8 +183,8 @@ export default function CreateService({ navigation }) {
     try {
       const photoURL = await uploadPhoto();
 
-      const selectedCategory = categories.find(c => c.id === formData.category);
-      
+      // const selectedCategory = categories.find(c => c.id === formData.category); // (avant 04.12.2026)
+
       const serviceData = {
         providerId: user.uid,
         providerName: user.displayName || formData.businessName,
@@ -178,11 +198,12 @@ export default function CreateService({ navigation }) {
         zones: [formData.city],
         phone: formData.phone,
         email: formData.email,
-        abonnement: formData.abonnement,
-        ranking: formData.abonnement === "pro_plus" ? 100 : 50,
+        // Offre, classement et prix des leads : fixés par le serveur (onServiceWrite) depuis le 04.12.2026
+        // abonnement: formData.abonnement,
+        // ranking: formData.abonnement === "pro_plus" ? 100 : 50,
         rating: 0,
         reviewsCount: 0,
-        leadPrices: selectedCategory.leadPrices,
+        // leadPrices: selectedCategory.leadPrices,
         totalLeadsReceived: 0,
         totalLeadsAccepted: 0,
       };
@@ -210,6 +231,37 @@ export default function CreateService({ navigation }) {
       setLoading(false);
     }
   };
+
+  // Compte approuvé sans carte : message clair et bouton vers « Ma carte bancaire »
+  if (accountState === "no_card") {
+    return (
+      <ScreenLayout title={i18n.t("create_service")} navigation={navigation} showBack>
+        <View style={styles.cardRequired}>
+          <MaterialCommunityIcons name="credit-card-lock" size={64} color="#1976D2" />
+          <Text style={styles.cardRequiredTitle}>{i18n.t("cs_card_required_title")}</Text>
+          <Text style={styles.cardRequiredText}>{i18n.t("cs_card_required_desc")}</Text>
+          <TouchableOpacity
+            style={styles.cardRequiredButtonContainer}
+            onPress={() => navigation.navigate("AddProCard")}
+            activeOpacity={0.8}
+          >
+            <LinearGradient
+              colors={["#1976D2", "#42A5F5"]}
+              style={styles.submitButton}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+            >
+              <MaterialCommunityIcons name="credit-card-plus" size={20} color="#FFF" />
+              <Text style={styles.submitButtonText}>{i18n.t("cs_add_card")}</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
+      </ScreenLayout>
+    );
+  }
+
+  const lockedCategory = SERVICE_CATEGORIES.find((c) => c.id === formData.category);
+  const appliedPlan = normalizePlan(proAccount?.subscriptionPlan);
 
   return (
     <ScreenLayout title={i18n.t("become_provider")} navigation={navigation} showBack>
@@ -252,6 +304,25 @@ export default function CreateService({ navigation }) {
             )}
           </View>
 
+          {/* Catégorie verrouillée sur celle du compte pro, et offre appliquée */}
+          {proAccount ? (
+            <View style={styles.lockedBox}>
+              <View style={styles.lockedRow}>
+                <MaterialCommunityIcons name="lock" size={18} color="#1976D2" />
+                <Text style={styles.lockedText}>
+                  {i18n.t("cs_category_locked", { category: lockedCategory ? i18n.t(lockedCategory.labelKey) : formData.category })}
+                </Text>
+              </View>
+              <Text style={styles.lockedPlan}>
+                {i18n.t("cs_applied_plan_info", {
+                  plan: i18n.t(`pf_plan_${appliedPlan}`),
+                  price: formatPrice(getLeadPrice(formData.category, appliedPlan)),
+                })}
+              </Text>
+            </View>
+          ) : null}
+
+          {SHOW_LEGACY_CHOICES && (
           <View style={styles.inputGroup}>
             <Text style={styles.label}>{i18n.t("category")} *</Text>
             <View style={styles.categoryGrid}>
@@ -274,6 +345,7 @@ export default function CreateService({ navigation }) {
               ))}
             </View>
           </View>
+          )}
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>{i18n.t("company_name")} *</Text>
@@ -340,6 +412,7 @@ export default function CreateService({ navigation }) {
             />
           </View>
 
+          {SHOW_LEGACY_CHOICES && (
           <View style={styles.inputGroup}>
             <Text style={styles.label}>{i18n.t("subscription")} *</Text>
             <TouchableOpacity
@@ -373,6 +446,7 @@ export default function CreateService({ navigation }) {
               <Text style={styles.aboFeature}>• {i18n.t("reduced_lead_price")}</Text>
             </TouchableOpacity>
           </View>
+          )}
 
         </ScrollView>
 
@@ -406,6 +480,15 @@ export default function CreateService({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  // Ajoutés le 04.12.2026 : carte requise, catégorie verrouillée
+  cardRequired: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  cardRequiredTitle: { fontSize: 20, fontWeight: "bold", color: "#003366", marginTop: 16, textAlign: "center" },
+  cardRequiredText: { fontSize: 15, color: "#4B5563", marginTop: 10, textAlign: "center", lineHeight: 22 },
+  cardRequiredButtonContainer: { borderRadius: 12, overflow: "hidden", marginTop: 24, alignSelf: "stretch" },
+  lockedBox: { backgroundColor: "#E3F2FD", borderRadius: 10, padding: 12, marginBottom: 20 },
+  lockedRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  lockedText: { flex: 1, fontSize: 14, color: "#003366", fontWeight: "600" },
+  lockedPlan: { fontSize: 13, color: "#1976D2", marginTop: 6 },
   container: {
     padding: 16,
     paddingBottom: 100,

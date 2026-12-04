@@ -25,9 +25,18 @@ import { getReferralByCode, useReferralCode } from "../../utils/referral";
 import i18n from "../../utils/i18n";
 import { setPendingRoute } from "../../utils/pendingNavigation";
 
+// Refonte des écrans, lot 1 (04.12.2026) : inscription légère pour les prestataires et vendeurs
+// (nom, ville, photo, date de naissance, « Avez-vous un chien ? »). Les champs pros sont saisis
+// plus tard dans la fiche pro. L'ancien parcours pro (champs pros dans le profil, puis
+// SubscriptionChoice) est conservé ci-dessous mais désactivé.
+const LEGACY_PRO_ONBOARDING = false;
+
 export default function OnboardingProfile({ navigation, route }) {
   const { userType, providerType } = route.params || {};
-  
+  const isLightPro = userType === "professionnel" && !LEGACY_PRO_ONBOARDING;
+  const [hasDog, setHasDog] = useState(null); // null = pas encore répondu
+  const [showProModal, setShowProModal] = useState(false);
+
   const [name, setName] = useState("");
   const [city, setCity] = useState("");
   const [photo, setPhoto] = useState(null);
@@ -234,6 +243,19 @@ export default function OnboardingProfile({ navigation, route }) {
     await finishOnboarding([{ name: "Home" }, { name: "AjouterChien" }], 1);
   };
 
+  // Fin de l'onboarding d'un pro : « Créer ma fiche pro maintenant » (Home ouvrira la fiche pro)
+  const goToProForm = async () => {
+    setShowProModal(false);
+    const params = { activityType: providerType === "vendeur" ? "seller" : "service_provider" };
+    setPendingRoute("InscriptionPro", params);
+    await finishOnboarding([{ name: "Home" }, { name: "InscriptionPro", params }], 1);
+  };
+
+  const proLater = async () => {
+    setShowProModal(false);
+    await goToHome();
+  };
+
   const handleComplete = async () => {
     if (!auth.currentUser) {
       Alert.alert(i18n.t("error"), i18n.t("session_expired"));
@@ -261,7 +283,32 @@ export default function OnboardingProfile({ navigation, route }) {
       }
     }
 
-    if (userType === "professionnel" && providerType === "prestataire") {
+    // Inscription légère d'un pro : date de naissance (18 ans ou plus), question du chien,
+    // puis genre et but seulement s'il a un chien
+    if (isLightPro) {
+      if (!dateOfBirth) {
+        Alert.alert(i18n.t("error"), i18n.t("enter_dob"));
+        return;
+      }
+      if (calculateAge(dateOfBirth) < 18) {
+        Alert.alert(i18n.t("error"), i18n.t("must_be_18"));
+        return;
+      }
+      if (hasDog === null) {
+        Alert.alert(i18n.t("error"), i18n.t("have_dog_question"));
+        return;
+      }
+      if (hasDog && !gender) {
+        Alert.alert(i18n.t("error"), i18n.t("select_gender"));
+        return;
+      }
+      if (hasDog && !purpose) {
+        Alert.alert(i18n.t("error"), i18n.t("select_purpose"));
+        return;
+      }
+    }
+
+    if (LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "prestataire") {
       if (!activityType) {
         Alert.alert(i18n.t("error"), i18n.t("select_activity"));
         return;
@@ -281,7 +328,7 @@ export default function OnboardingProfile({ navigation, route }) {
       }
     }
 
-    if (userType === "professionnel" && providerType === "vendeur") {
+    if (LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "vendeur") {
       if (!shopName.trim()) {
         Alert.alert(i18n.t("error"), i18n.t("enter_shop_name"));
         return;
@@ -330,7 +377,17 @@ export default function OnboardingProfile({ navigation, route }) {
         }
       }
 
-      if (userType === "professionnel" && providerType === "prestataire") {
+      // Inscription légère d'un pro : aucun champ pro dans le profil (ils sont dans la fiche pro)
+      if (isLightPro) {
+        updateData.dateOfBirth = dateOfBirth;
+        updateData.hasDog = hasDog === true;
+        if (hasDog) {
+          updateData.gender = gender;
+          updateData.purpose = purpose;
+        }
+      }
+
+      if (LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "prestataire") {
         updateData.activityType = activityType;
         updateData.businessName = businessName.trim() || name.trim();
         updateData.dateOfBirth = dateOfBirth;
@@ -341,7 +398,7 @@ export default function OnboardingProfile({ navigation, route }) {
         updateData.bio = proBio.trim() || null;
       }
 
-      if (userType === "professionnel" && providerType === "vendeur") {
+      if (LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "vendeur") {
         updateData.shopName = shopName.trim();
         updateData.shopDescription = shopDescription.trim() || null;
         updateData.dateOfBirth = dateOfBirth;
@@ -355,11 +412,20 @@ export default function OnboardingProfile({ navigation, route }) {
 
       await updateDoc(doc(db, "profiles", auth.currentUser.uid), updateData);
 
-      if (referralCode && referralValid) {
-        await useReferralCode(referralCode, auth.currentUser.uid, name.trim());
-      }
+      // Le parrainage est validé par le serveur (applyReferralCode) à partir de usedReferralCode.
+      // L'ancien appel depuis l'app est refusé par les règles (et faisait échouer l'onboarding) :
+      // if (referralCode && referralValid) {
+      //   await useReferralCode(referralCode, auth.currentUser.uid, name.trim());
+      // }
 
-      if (userType === "professionnel" && providerType === "prestataire") {
+      if (isLightPro) {
+        // A un chien : ajout du chien ; sinon : proposer la fiche pro
+        if (hasDog) {
+          await goToAddDog();
+        } else {
+          setShowProModal(true);
+        }
+      } else if (LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "prestataire") {
         await updateDoc(doc(db, "profiles", auth.currentUser.uid), {
           onboardingCompleted: true,
         });
@@ -408,7 +474,7 @@ export default function OnboardingProfile({ navigation, route }) {
             </Text>
             <TextInput
               style={styles.input}
-              placeholder="Jean Dupont"
+              placeholder={i18n.t("full_name_example")}
               placeholderTextColor="#999"
               value={name}
               onChangeText={setName}
@@ -417,7 +483,7 @@ export default function OnboardingProfile({ navigation, route }) {
             <Text style={styles.label}>{i18n.t("city")} *</Text>
             <TextInput
               style={styles.input}
-              placeholder="Tel Aviv, Haifa, Jerusalem..."
+              placeholder={i18n.t("city_example")}
               placeholderTextColor="#999"
               value={city}
               onChangeText={setCity}
@@ -432,7 +498,7 @@ export default function OnboardingProfile({ navigation, route }) {
                   referralValid === true && styles.inputValid,
                   referralValid === false && styles.inputInvalid,
                 ]}
-                placeholder="Ex: VETMAX123"
+                placeholder={i18n.t("referral_code_placeholder")}
                 placeholderTextColor="#999"
                 value={referralCode}
                 onChangeText={handleReferralCodeChange}
@@ -549,7 +615,80 @@ export default function OnboardingProfile({ navigation, route }) {
               </>
             )}
 
-            {userType === "professionnel" && providerType === "prestataire" && (
+            {/* Inscription légère d'un prestataire ou d'un vendeur (04.12.2026) */}
+            {isLightPro && (
+              <>
+                <Text style={styles.label}>{i18n.t("date_of_birth")} *</Text>
+                <TouchableOpacity
+                  style={styles.dateButton}
+                  onPress={() => setShowDatePicker(true)}
+                >
+                  <MaterialCommunityIcons name="calendar" size={20} color="#666" />
+                  <Text style={[styles.dateText, !dateOfBirth && styles.datePlaceholder]}>
+                    {dateOfBirth ? formatDate(dateOfBirth) : i18n.t("select_date")}
+                  </Text>
+                </TouchableOpacity>
+
+                {showDatePicker && (
+                  <DateTimePicker
+                    value={dateOfBirth || new Date(1990, 0, 1)}
+                    mode="date"
+                    display={Platform.OS === "ios" ? "spinner" : "default"}
+                    onChange={onDateChange}
+                    maximumDate={new Date()}
+                    minimumDate={new Date(1920, 0, 1)}
+                  />
+                )}
+
+                <Text style={styles.label}>{i18n.t("have_dog_question")} *</Text>
+                <View style={styles.optionsRow}>
+                  {[{ id: true, label: i18n.t("yes"), icon: "dog" }, { id: false, label: i18n.t("no"), icon: "close" }].map((option) => (
+                    <TouchableOpacity
+                      key={String(option.id)}
+                      style={[styles.optionButton, hasDog === option.id && styles.optionButtonActive]}
+                      onPress={() => setHasDog(option.id)}
+                    >
+                      <MaterialCommunityIcons name={option.icon} size={20} color={hasDog === option.id ? "#FFF" : "#666"} />
+                      <Text style={[styles.optionText, hasDog === option.id && styles.optionTextActive]}>{option.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {hasDog === true && (
+                  <>
+                    <Text style={styles.label}>{i18n.t("gender")} *</Text>
+                    <View style={styles.optionsRow}>
+                      {genderOptions.map((option) => (
+                        <TouchableOpacity
+                          key={option.id}
+                          style={[styles.optionButton, gender === option.id && styles.optionButtonActive]}
+                          onPress={() => setGender(option.id)}
+                        >
+                          <MaterialCommunityIcons name={option.icon} size={20} color={gender === option.id ? "#FFF" : "#666"} />
+                          <Text style={[styles.optionText, gender === option.id && styles.optionTextActive]}>{option.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
+                    <Text style={styles.label}>{i18n.t("why_cupidog")} *</Text>
+                    <View style={styles.purposeGrid}>
+                      {purposeOptions.map((option) => (
+                        <TouchableOpacity
+                          key={option.id}
+                          style={[styles.purposeButton, purpose === option.id && styles.purposeButtonActive]}
+                          onPress={() => setPurpose(option.id)}
+                        >
+                          <MaterialCommunityIcons name={option.icon} size={24} color={purpose === option.id ? "#FFF" : "#666"} />
+                          <Text style={[styles.purposeText, purpose === option.id && styles.purposeTextActive]}>{option.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                )}
+              </>
+            )}
+
+            {LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "prestataire" && (
               <>
                 <Text style={styles.label}>{i18n.t("date_of_birth")} *</Text>
                 <TouchableOpacity
@@ -676,7 +815,7 @@ export default function OnboardingProfile({ navigation, route }) {
               </>
             )}
 
-            {userType === "professionnel" && providerType === "vendeur" && (
+            {LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "vendeur" && (
               <>
                 <Text style={styles.label}>{i18n.t("date_of_birth")} *</Text>
                 <TouchableOpacity
@@ -803,6 +942,43 @@ export default function OnboardingProfile({ navigation, route }) {
               style={styles.modalButtonSecondary}
               onPress={goToHome}
             >
+              <Text style={styles.modalButtonTextSecondary}>{i18n.t("later")}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Fin de l'onboarding d'un pro sans chien : créer la fiche pro maintenant ou plus tard */}
+      <Modal
+        visible={showProModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => {}}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalIconContainer}>
+              <LinearGradient
+                colors={["#42A5F5", "#1976D2"]}
+                style={styles.modalIconGradient}
+              >
+                <MaterialCommunityIcons name={providerType === "vendeur" ? "store" : "briefcase-check"} size={50} color="#FFF" />
+              </LinearGradient>
+            </View>
+
+            <Text style={styles.modalTitle}>{i18n.t("ob_pro_modal_title")}</Text>
+            <Text style={styles.modalText}>
+              {i18n.t(providerType === "vendeur" ? "ob_pro_modal_text_seller" : "ob_pro_modal_text_provider")}
+            </Text>
+
+            <TouchableOpacity style={styles.modalButtonPrimary} onPress={goToProForm}>
+              <LinearGradient colors={["#42A5F5", "#1976D2"]} style={styles.modalButtonGradient}>
+                <MaterialCommunityIcons name="arrow-right" size={20} color="#FFF" />
+                <Text style={styles.modalButtonTextPrimary}>{i18n.t("ob_pro_now")}</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.modalButtonSecondary} onPress={proLater}>
               <Text style={styles.modalButtonTextSecondary}>{i18n.t("later")}</Text>
             </TouchableOpacity>
           </View>
