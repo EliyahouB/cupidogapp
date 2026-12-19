@@ -214,6 +214,18 @@ cases.push(
   tc("Service: le prestataire sort d'une suspension", "DENY", "update", "marketplace_services/S1", au("P1"),
     { ...svc, status: "active", suspendedReason: "category_mismatch" }, { ...svc, status: "suspended", suspendedReason: "category_mismatch" }),
 );
+
+// ===== Cas ajoutés le 19.12.2026 : tableau de bord admin (justificatifs, validation des comptes) =====
+cases.push(
+  tc("Justificatifs: l'admin lit professional_documents", "ALLOW", "get", "professional_documents/" + U, au(ADMIN), null, { legalDocumentUrl: "https://x" }),
+  tc("Justificatifs: le pro lui-même ne lit pas professional_documents", "DENY", "get", "professional_documents/" + U, au(U), null, { legalDocumentUrl: "https://x" }),
+  tc("Justificatifs: un autre utilisateur ne lit pas professional_documents", "DENY", "get", "professional_documents/" + U, au(OTHER), null, { legalDocumentUrl: "https://x" }),
+  tc("Justificatifs: l'app n'écrit pas dans professional_documents", "DENY", "create", "professional_documents/" + U, au(U), { legalDocumentUrl: "https://x" }),
+  tc("Comptes PRO: l'admin approuve (écriture directe, console)", "ALLOW", "update", "professional_accounts/" + U, au(ADMIN),
+    { ...legacyPro, status: "approved", approvedAt: NOW }, { ...legacyPro, status: "pending" }),
+  tc("Comptes PRO: le pro s'approuve lui-même", "DENY", "update", "professional_accounts/" + U, au(U),
+    { ...legacyPro, status: "approved" }, { ...legacyPro, status: "pending" }),
+);
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");
   auth.setRefreshToken(cfg.tokens.refresh_token);

@@ -10,8 +10,17 @@ import AdminsPage from './AdminsPage'
 import LeadsProPage from './LeadsProPage'
 import BilanPage from './BilanPage'
 
+// Onglet ouvert directement par l'adresse, ex. http://localhost:5173/?tab=comptes-pro
+// (lien de l'e-mail « nouveau compte pro », 19.12.2026)
+const TAB_IDS = ['stats', 'leads-pro', 'comptes-pro', 'factures', 'vendeurs', 'support', 'admins', 'bilan']
+const initialTab = () => {
+  const tab = new URLSearchParams(window.location.search).get('tab')
+  return TAB_IDS.includes(tab) ? tab : 'stats'
+}
+
 function Dashboard({ user }) {
-  const [activeTab, setActiveTab] = useState('stats')
+  // const [activeTab, setActiveTab] = useState('stats') // (avant le 19.12.2026)
+  const [activeTab, setActiveTab] = useState(initialTab)
 
   const handleLogout = async () => {
     if (confirm('Voulez-vous vraiment vous déconnecter ?')) {
@@ -171,6 +180,9 @@ const styles = {
   },
   main: {
     flex: 1,
+    // Sans minWidth: 0, la zone principale ne rétrécit pas et les tableaux larges sortent de
+    // l'écran sans pouvoir défiler (19.12.2026)
+    minWidth: 0,
     padding: '30px',
     overflowY: 'auto',
     background: '#f5f6fa',

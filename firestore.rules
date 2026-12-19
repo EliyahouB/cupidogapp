@@ -577,6 +577,13 @@ service cloud.firestore {
 			allow write: if false;
 		}
 
+		// Justificatifs déplacés hors de profiles par onProfileLegalDoc (comptes sans compte pro) :
+		// lisibles seulement par l'admin (tableau de bord), écrits seulement par le serveur (19.12.2026)
+		match /professional_documents/{userId} {
+			allow read: if isAdmin();
+			allow write: if false;
+		}
+
 		// Identité de facturation d'un pro supprimé, conservée pendant la durée légale : admin uniquement
 		match /deleted_accounts_archive/{userId} {
 			allow read: if isAdmin();

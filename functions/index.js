@@ -407,6 +407,18 @@ async function notifyAdminNewProAccount(userId, data) {
     ? "Nouveau compte professionnel (activé automatiquement)"
     : (data.reviewReason === "veterinarian" ? "Nouveau compte professionnel à valider (vétérinaire)" : "Nouveau compte professionnel à valider");
 
+  // Justificatif (19.12.2026) : seulement « reçu / absent » — jamais le lien ni le fichier dans l'e-mail
+  const hasDocument = Boolean(data.teoudatOsek || data.legalDocumentUrl);
+  const isVet = data.serviceCategory === "veterinaire";
+  const documentLine = hasDocument ? "reçu" : (isVet ? "absent (obligatoire pour un vétérinaire)" : "absent");
+
+  // Lien vers le tableau de bord (page Comptes PRO), au lieu de la console Firebase (19.12.2026)
+  const dashboardUrl = String(process.env.ADMIN_DASHBOARD_URL || "").trim().replace(/\/+$/, "");
+  const reviewHtml = dashboardUrl
+    ? `<p><strong>👉 Valider ou refuser dans le tableau de bord :</strong>
+         <a href="${escapeHtml(dashboardUrl)}/?tab=comptes-pro">page Comptes PRO</a></p>`
+    : "<p><strong>👉 Valider ou refuser dans le tableau de bord :</strong> Tableau de bord → Comptes PRO</p>";
+
   const html = `
     <h2>${escapeHtml(title)}</h2>
     <p><strong>Type :</strong> ${data.activityType === "service_provider" ? "Prestataire de services" : "Vendeur de produits"}</p>
@@ -416,13 +428,14 @@ async function notifyAdminNewProAccount(userId, data) {
     ${data.serviceCategory ? `<p><strong>Catégorie :</strong> ${escapeHtml(data.serviceCategory)}</p>` : ""}
     ${requested ? `<p><strong>Offre demandée :</strong> ${escapeHtml(requested)} — offre appliquée : Découverte tant que le premier mois n'est pas payé</p>` : ""}
     <p><strong>Adresse :</strong> ${escapeHtml(data.address?.street || "")}, ${escapeHtml(data.address?.city || "")}</p>
+    <p><strong>Justificatif :</strong> ${escapeHtml(documentLine)}</p>
     <p><strong>Statut :</strong> ${escapeHtml(status)}</p>
     <hr>
     ${autoApproved
       ? "<p>Aucune action nécessaire : le compte a été activé par le serveur.</p>"
-      : `<p><strong>👉 Valider le compte :</strong></p>
-         <p>Firebase Console → professional_accounts → ${escapeHtml(userId)}</p>
-         <p>Change <code>status: "pending"</code> en <code>status: "approved"</code></p>`}
+      : reviewHtml}
+    ${/* Ancien texte (avant le 19.12.2026) : « Firebase Console → professional_accounts → {uid},
+         change status: "pending" en status: "approved" » */ ""}
     <hr>
     <p><em>Email envoyé automatiquement par CupiDog</em></p>
   `;
@@ -438,7 +451,7 @@ async function notifyAdminNewProAccount(userId, data) {
     promises.push(client.messages.create({
       from: twilioFrom,
       to: adminPhone,
-      body: cleanText(`🐾 CupiDog : ${title} : ${companyName}`, 300),
+      body: cleanText(`🐾 CupiDog : ${title} : ${companyName} — justificatif ${hasDocument ? "reçu" : "absent"}`, 300),
     }));
   }
   await Promise.all(promises);
@@ -3511,4 +3524,74 @@ exports.updateProCard = functions.https.onCall(async (data, context) => {
     tokenRegisteredAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   return { success: true, cardLastFourDigits: card.ccno.slice(-4) };
+});
+
+// ========================================
+// FUNCTION : Approuver / refuser un compte pro depuis le tableau de bord admin (19.12.2026)
+// - réservé aux admins (même liste que firestore.rules) ;
+// - le compte doit être en attente (pending) ;
+// - approbation : onProfessionalAccountWrite fait la suite (profil, parrainage, e-mail « activé ») ;
+// - refus : motif obligatoire, e-mail au pro dans la langue de son profil.
+// L'écriture directe par un admin (console Firebase) reste permise par les règles.
+// ========================================
+const PRO_REJECTED_MESSAGES = {
+  fr: { subject: "Votre dossier professionnel CupiDog", intro: "Votre dossier professionnel n'a pas été validé.", reason: "Motif :", outro: "Vous pouvez envoyer un nouveau dossier depuis l'application (fiche pro)." },
+  en: { subject: "Your CupiDog business application", intro: "Your business application was not approved.", reason: "Reason:", outro: "You can submit a new application from the app (business profile)." },
+  he: { subject: "הבקשה העסקית שלך ב-CupiDog", intro: "הבקשה העסקית שלכם לא אושרה.", reason: "סיבה:", outro: "אפשר לשלוח בקשה חדשה מתוך האפליקציה (הכרטיס העסקי)." },
+  ru: { subject: "Ваша заявка специалиста CupiDog", intro: "Ваша заявка специалиста не одобрена.", reason: "Причина:", outro: "Вы можете отправить новую заявку из приложения (профиль специалиста)." },
+};
+
+async function sendProRejectedEmail(email, locale, reason) {
+  if (!email || !gmailEmail || !EMAIL_REGEX.test(String(email).trim())) return;
+  const lang = String(locale || "").slice(0, 2).toLowerCase();
+  const chosen = PRO_REJECTED_MESSAGES[lang] ? [PRO_REJECTED_MESSAGES[lang]] : [PRO_REJECTED_MESSAGES.he, PRO_REJECTED_MESSAGES.en];
+  try {
+    await transporter.sendMail({
+      from: "CupiDog <" + gmailEmail + ">",
+      to: String(email).trim(),
+      subject: chosen.map((m) => m.subject).join(" / "),
+      html: `<div style="font-family:sans-serif;line-height:1.6;">${chosen.map((m) =>
+        `<p>${escapeHtml(m.intro)}</p><p><strong>${escapeHtml(m.reason)}</strong> ${escapeHtml(reason)}</p><p>${escapeHtml(m.outro)}</p>`
+      ).join("<hr>")}</div>`,
+    });
+  } catch (err) {
+    console.error("E-mail de refus compte pro :", err.message);
+  }
+}
+
+exports.adminReviewProAccount = functions.https.onCall(async (data, context) => {
+  if (!context.auth || !ADMIN_UIDS.includes(context.auth.uid)) {
+    throw new functions.https.HttpsError("permission-denied", "admin_only");
+  }
+  const { uid, decision } = data || {};
+  if (typeof uid !== "string" || !uid || uid.includes("/") || !["approve", "reject"].includes(decision)) {
+    throw new functions.https.HttpsError("invalid-argument", "uid_and_decision_required");
+  }
+  const reason = cleanText((data && data.reason) || "", 500);
+  if (decision === "reject" && !reason) {
+    throw new functions.https.HttpsError("invalid-argument", "reason_required");
+  }
+
+  const db = admin.firestore();
+  const proRef = db.collection("professional_accounts").doc(uid);
+  const proSnap = await proRef.get();
+  if (!proSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "pro_account_not_found");
+  }
+  const pro = proSnap.data() || {};
+  if (pro.status !== "pending") {
+    throw new functions.https.HttpsError("failed-precondition", "not_pending");
+  }
+
+  const ts = admin.firestore.FieldValue.serverTimestamp();
+  if (decision === "approve") {
+    await proRef.update({ status: "approved", approvedAt: ts, reviewedBy: context.auth.uid, reviewedAt: ts });
+  } else {
+    await proRef.update({ status: "rejected", rejectedAt: ts, rejectionReason: reason, reviewedBy: context.auth.uid, reviewedAt: ts });
+    const profileSnap = await db.collection("profiles").doc(uid).get();
+    const locale = profileSnap.exists ? profileSnap.data().locale : null;
+    await sendProRejectedEmail(pro.email || pro.userEmail, locale, reason);
+  }
+  console.log(`Compte pro ${uid.slice(0, 4)}… ${decision === "approve" ? "approuvé" : "refusé"} par l'admin ${context.auth.uid.slice(0, 4)}…`);
+  return { success: true, status: decision === "approve" ? "approved" : "rejected" };
 });

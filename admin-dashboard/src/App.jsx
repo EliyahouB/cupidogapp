@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { initializeApp } from 'firebase/app'
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
+import { getFunctions } from 'firebase/functions'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 
@@ -18,6 +19,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig)
 export const auth = getAuth(app)
 export const db = getFirestore(app)
+// Fonctions serveur (ex. adminReviewProAccount pour approuver / refuser un compte pro), 19.12.2026
+export const functions = getFunctions(app)
 
 function App() {
   const [user, setUser] = useState(null)
