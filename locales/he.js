@@ -1456,4 +1456,9 @@ export default {
   ob_pro_modal_text_seller: "השלימו את פרופיל המוכר כדי למכור את המוצרים שלכם.",
   ob_pro_now: "יצירת הכרטיס העסקי עכשיו",
   legacy_card_required_desc: "הכרטיס נדרש להפעלת החשבון העסקי. החיוב יתבצע רק על לידים שמתקבלים.",
+
+  // Onboarding : préférences de rencontre et ajout du chien (19.12.2026)
+  ob_meet_prefs_title: "העדפות המפגש שלכם",
+  ob_add_dog_now_title: "להוסיף את הכלב שלכם עכשיו?",
+  ob_add: "הוספה",
 };

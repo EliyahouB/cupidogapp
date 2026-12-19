@@ -23,7 +23,7 @@ import { doc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { getReferralByCode, useReferralCode } from "../../utils/referral";
 import i18n from "../../utils/i18n";
-import { setPendingRoute } from "../../utils/pendingNavigation";
+import { setPendingRoute, setPendingDogPrompt } from "../../utils/pendingNavigation";
 
 // Refonte des écrans, lot 1 (04.12.2026) : inscription légère pour les prestataires et vendeurs
 // (nom, ville, photo, date de naissance, « Avez-vous un chien ? »). Les champs pros sont saisis
@@ -246,6 +246,10 @@ export default function OnboardingProfile({ navigation, route }) {
   // Fin de l'onboarding d'un pro : « Créer ma fiche pro maintenant » (Home ouvrira la fiche pro)
   const goToProForm = async () => {
     setShowProModal(false);
+    // A un chien : l'accueil proposera d'ajouter le chien au retour de la fiche pro
+    if (hasDog) {
+      await setPendingDogPrompt(auth.currentUser?.uid, true);
+    }
     const params = { activityType: providerType === "vendeur" ? "seller" : "service_provider" };
     setPendingRoute("InscriptionPro", params);
     await finishOnboarding([{ name: "Home" }, { name: "InscriptionPro", params }], 1);
@@ -253,6 +257,11 @@ export default function OnboardingProfile({ navigation, route }) {
 
   const proLater = async () => {
     setShowProModal(false);
+    // A un chien : proposer tout de suite d'ajouter le chien (fenêtre « Ajouter un chien / Plus tard »)
+    if (hasDog) {
+      setShowDogModal(true);
+      return;
+    }
     await goToHome();
   };
 
@@ -294,12 +303,14 @@ export default function OnboardingProfile({ navigation, route }) {
         Alert.alert(i18n.t("error"), i18n.t("must_be_18"));
         return;
       }
-      if (hasDog === null) {
-        Alert.alert(i18n.t("error"), i18n.t("have_dog_question"));
+      // Genre obligatoire pour tous les pros, avec ou sans chien (19.12.2026)
+      // (avant : if (hasDog && !gender), et vérifié après la question du chien)
+      if (!gender) {
+        Alert.alert(i18n.t("error"), i18n.t("select_gender"));
         return;
       }
-      if (hasDog && !gender) {
-        Alert.alert(i18n.t("error"), i18n.t("select_gender"));
+      if (hasDog === null) {
+        Alert.alert(i18n.t("error"), i18n.t("have_dog_question"));
         return;
       }
       if (hasDog && !purpose) {
@@ -381,8 +392,10 @@ export default function OnboardingProfile({ navigation, route }) {
       if (isLightPro) {
         updateData.dateOfBirth = dateOfBirth;
         updateData.hasDog = hasDog === true;
+        // Genre enregistré pour tous les pros ; le but seulement s'il a un chien (19.12.2026)
+        updateData.gender = gender;
         if (hasDog) {
-          updateData.gender = gender;
+          // updateData.gender = gender; // (avant le 19.12.2026 : seulement s'il avait un chien)
           updateData.purpose = purpose;
         }
       }
@@ -419,12 +432,16 @@ export default function OnboardingProfile({ navigation, route }) {
       // }
 
       if (isLightPro) {
-        // A un chien : ajout du chien ; sinon : proposer la fiche pro
-        if (hasDog) {
-          await goToAddDog();
-        } else {
-          setShowProModal(true);
-        }
+        // Correction du 19.12.2026 : la fiche pro est d'abord proposée à tous les pros, avec ou
+        // sans chien ; pour un pro qui a un chien, l'ajout du chien est proposé ensuite.
+        // Ancien code (le pro qui avait un chien ne voyait jamais la proposition de fiche pro) :
+        // // A un chien : ajout du chien ; sinon : proposer la fiche pro
+        // if (hasDog) {
+        //   await goToAddDog();
+        // } else {
+        //   setShowProModal(true);
+        // }
+        setShowProModal(true);
       } else if (LEGACY_PRO_ONBOARDING && userType === "professionnel" && providerType === "prestataire") {
         await updateDoc(doc(db, "profiles", auth.currentUser.uid), {
           onboardingCompleted: true,
@@ -488,6 +505,33 @@ export default function OnboardingProfile({ navigation, route }) {
               value={city}
               onChangeText={setCity}
             />
+
+            {/* Pro : date de naissance avec les infos personnelles (déplacée ici le 19.12.2026) */}
+            {isLightPro && (
+              <>
+                <Text style={styles.label}>{i18n.t("date_of_birth")} *</Text>
+                <TouchableOpacity
+                  style={styles.dateButton}
+                  onPress={() => setShowDatePicker(true)}
+                >
+                  <MaterialCommunityIcons name="calendar" size={20} color="#666" />
+                  <Text style={[styles.dateText, !dateOfBirth && styles.datePlaceholder]}>
+                    {dateOfBirth ? formatDate(dateOfBirth) : i18n.t("select_date")}
+                  </Text>
+                </TouchableOpacity>
+
+                {showDatePicker && (
+                  <DateTimePicker
+                    value={dateOfBirth || new Date(1990, 0, 1)}
+                    mode="date"
+                    display={Platform.OS === "ios" ? "spinner" : "default"}
+                    onChange={onDateChange}
+                    maximumDate={new Date()}
+                    minimumDate={new Date(1920, 0, 1)}
+                  />
+                )}
+              </>
+            )}
 
             <Text style={styles.label}>{i18n.t("referral_code_optional")}</Text>
             <View style={styles.referralContainer}>
@@ -616,29 +660,25 @@ export default function OnboardingProfile({ navigation, route }) {
             )}
 
             {/* Inscription légère d'un prestataire ou d'un vendeur (04.12.2026) */}
+            {/* Dernier champ de la fiche (19.12.2026) : « Avez-vous un chien ? » ; la date de
+                naissance a été déplacée plus haut, avec la ville */}
+            {/* Ordre demandé le 19.12.2026 : genre (obligatoire pour tous les pros), puis
+                « Avez-vous un chien ? », puis « Pourquoi CupiDog ? » seulement si « Oui » */}
             {isLightPro && (
               <>
-                <Text style={styles.label}>{i18n.t("date_of_birth")} *</Text>
-                <TouchableOpacity
-                  style={styles.dateButton}
-                  onPress={() => setShowDatePicker(true)}
-                >
-                  <MaterialCommunityIcons name="calendar" size={20} color="#666" />
-                  <Text style={[styles.dateText, !dateOfBirth && styles.datePlaceholder]}>
-                    {dateOfBirth ? formatDate(dateOfBirth) : i18n.t("select_date")}
-                  </Text>
-                </TouchableOpacity>
-
-                {showDatePicker && (
-                  <DateTimePicker
-                    value={dateOfBirth || new Date(1990, 0, 1)}
-                    mode="date"
-                    display={Platform.OS === "ios" ? "spinner" : "default"}
-                    onChange={onDateChange}
-                    maximumDate={new Date()}
-                    minimumDate={new Date(1920, 0, 1)}
-                  />
-                )}
+                <Text style={styles.label}>{i18n.t("gender")} *</Text>
+                <View style={styles.optionsRow}>
+                  {genderOptions.map((option) => (
+                    <TouchableOpacity
+                      key={option.id}
+                      style={[styles.optionButton, gender === option.id && styles.optionButtonActive]}
+                      onPress={() => setGender(option.id)}
+                    >
+                      <MaterialCommunityIcons name={option.icon} size={20} color={gender === option.id ? "#FFF" : "#666"} />
+                      <Text style={[styles.optionText, gender === option.id && styles.optionTextActive]}>{option.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
 
                 <Text style={styles.label}>{i18n.t("have_dog_question")} *</Text>
                 <View style={styles.optionsRow}>
@@ -656,20 +696,9 @@ export default function OnboardingProfile({ navigation, route }) {
 
                 {hasDog === true && (
                   <>
-                    <Text style={styles.label}>{i18n.t("gender")} *</Text>
-                    <View style={styles.optionsRow}>
-                      {genderOptions.map((option) => (
-                        <TouchableOpacity
-                          key={option.id}
-                          style={[styles.optionButton, gender === option.id && styles.optionButtonActive]}
-                          onPress={() => setGender(option.id)}
-                        >
-                          <MaterialCommunityIcons name={option.icon} size={20} color={gender === option.id ? "#FFF" : "#666"} />
-                          <Text style={[styles.optionText, gender === option.id && styles.optionTextActive]}>{option.label}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-
+                    {/* Titre retiré de l'affichage le 19.12.2026 (la clé de traduction est conservée) :
+                    <Text style={styles.prefsTitle}>{i18n.t("ob_meet_prefs_title")}</Text> */}
+                    {/* Le genre a été déplacé au-dessus de la question du chien (19.12.2026) */}
                     <Text style={styles.label}>{i18n.t("why_cupidog")} *</Text>
                     <View style={styles.purposeGrid}>
                       {purposeOptions.map((option) => (
@@ -922,7 +951,10 @@ export default function OnboardingProfile({ navigation, route }) {
               </LinearGradient>
             </View>
 
-            <Text style={styles.modalTitle}>{i18n.t("have_dog_question")}</Text>
+            {/* Un pro qui a déjà répondu « Oui » : on ne repose pas la question (19.12.2026) */}
+            <Text style={styles.modalTitle}>
+              {i18n.t(isLightPro && hasDog ? "ob_add_dog_now_title" : "have_dog_question")}
+            </Text>
             <Text style={styles.modalText}>{i18n.t("create_dog_profile_text")}</Text>
 
             <TouchableOpacity
@@ -934,7 +966,9 @@ export default function OnboardingProfile({ navigation, route }) {
                 style={styles.modalButtonGradient}
               >
                 <MaterialCommunityIcons name="plus" size={20} color="#FFF" />
-                <Text style={styles.modalButtonTextPrimary}>{i18n.t("yes_create_profile")}</Text>
+                <Text style={styles.modalButtonTextPrimary}>
+                  {i18n.t(isLightPro && hasDog ? "ob_add" : "yes_create_profile")}
+                </Text>
               </LinearGradient>
             </TouchableOpacity>
 
@@ -1043,6 +1077,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#999",
     marginTop: 4,
+  },
+  // Titre « Vos préférences de rencontre » (19.12.2026)
+  prefsTitle: {
+    fontSize: 17,
+    fontWeight: "bold",
+    color: "#1976D2",
+    marginTop: 20,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: "#E0E0E0",
   },
   label: {
     fontSize: 14,

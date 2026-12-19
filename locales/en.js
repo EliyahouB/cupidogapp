@@ -1432,4 +1432,9 @@ export default {
   ob_pro_modal_text_seller: "Complete your seller profile to sell your products.",
   ob_pro_now: "Create my business profile now",
   legacy_card_required_desc: "Your card is required to activate your business account. You will only be charged for the leads you receive.",
+
+  // Onboarding : préférences de rencontre et ajout du chien (19.12.2026)
+  ob_meet_prefs_title: "Your meeting preferences",
+  ob_add_dog_now_title: "Add your dog now?",
+  ob_add: "Add",
 };

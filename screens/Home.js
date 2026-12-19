@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -13,9 +13,9 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import ScreenLayout from "../components/ScreenLayout";
 import { auth, db } from "../config/firebase";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, collection, query, limit, getDocs } from "firebase/firestore";
 import i18n from "../utils/i18n";
-import { consumePendingRoute } from "../utils/pendingNavigation";
+import { consumePendingRoute, hasPendingDogPrompt, setPendingDogPrompt } from "../utils/pendingNavigation";
 
 const WELCOME_POPUP_VERSION = "1";
 const getWelcomePopupStorageKey = (userId) =>
@@ -32,6 +32,10 @@ function VignetteImage({ source, title, onPress }) {
 
 export default function Home({ navigation }) {
   const [showWelcomePopup, setShowWelcomePopup] = useState(false);
+  // Proposition « Ajouter un chien » en attente (pro qui a d'abord rempli sa fiche pro), 19.12.2026
+  const [showDogPrompt, setShowDogPrompt] = useState(false);
+  const welcomeVisibleRef = useRef(false);
+  const pendingRouteOpenedRef = useRef(false);
 
   useEffect(() => {
     checkWelcomePopup();
@@ -41,9 +45,46 @@ export default function Home({ navigation }) {
   useEffect(() => {
     const pending = consumePendingRoute();
     if (pending) {
+      pendingRouteOpenedRef.current = true;
       navigation.navigate(pending.name, pending.params);
     }
   }, []);
+
+  // À chaque affichage de l'accueil : proposer d'ajouter le chien si c'est en attente
+  useEffect(() => {
+    checkDogPrompt();
+    const unsubscribe = navigation.addListener("focus", checkDogPrompt);
+    return unsubscribe;
+  }, []);
+
+  const checkDogPrompt = async () => {
+    // Un écran vient d'être ouvert depuis la fin de l'onboarding : on attend le retour à l'accueil
+    if (pendingRouteOpenedRef.current) {
+      pendingRouteOpenedRef.current = false;
+      return;
+    }
+    const userId = auth.currentUser?.uid;
+    if (!userId || welcomeVisibleRef.current) return;
+    if (!(await hasPendingDogPrompt(userId))) return;
+
+    // Chien déjà ajouté entre-temps : la proposition n'a plus lieu d'être
+    try {
+      const dogsSnap = await getDocs(query(collection(db, "users", userId, "dogs"), limit(1)));
+      if (!dogsSnap.empty) {
+        await setPendingDogPrompt(userId, false);
+        return;
+      }
+    } catch (error) {
+      console.log("Erreur lecture chiens :", error);
+    }
+    if (navigation.isFocused() && !welcomeVisibleRef.current) setShowDogPrompt(true);
+  };
+
+  const answerDogPrompt = async (addDog) => {
+    setShowDogPrompt(false);
+    await setPendingDogPrompt(auth.currentUser?.uid, false);
+    if (addDog) navigation.navigate("AjouterChien");
+  };
 
   const checkWelcomePopup = async () => {
     try {
@@ -66,6 +107,7 @@ export default function Home({ navigation }) {
         }
       }
 
+      welcomeVisibleRef.current = true;
       setShowWelcomePopup(true);
     } catch (error) {
       console.log("Erreur checkWelcomePopup:", error);
@@ -83,6 +125,9 @@ export default function Home({ navigation }) {
       console.log("Erreur save popup version:", error);
     }
     setShowWelcomePopup(false);
+    // La fenêtre de bienvenue fermée, la proposition du chien peut s'afficher
+    welcomeVisibleRef.current = false;
+    checkDogPrompt();
   };
 
   return (
@@ -173,6 +218,45 @@ export default function Home({ navigation }) {
                 <Text style={styles.modalButtonText}>{i18n.t("welcome_button")}</Text>
                 <MaterialCommunityIcons name="paw" size={20} color="#FFF" />
               </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* PROPOSITION « AJOUTER UN CHIEN » (pro qui a d'abord rempli sa fiche pro) */}
+      <Modal
+        visible={showDogPrompt}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => answerDogPrompt(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalIconContainer}>
+              <LinearGradient
+                colors={["#FFA85C", "#FF6A3D", "#F15156", "#E91E63"]}
+                style={styles.modalIconGradient}
+              >
+                <MaterialCommunityIcons name="dog" size={50} color="#FFF" />
+              </LinearGradient>
+            </View>
+
+            {/* L'utilisateur a déjà répondu « Oui » à l'onboarding : on ne repose pas la question (19.12.2026) */}
+            <Text style={styles.modalTitle}>{i18n.t("ob_add_dog_now_title")}</Text>
+            <Text style={styles.modalText}>{i18n.t("create_dog_profile_text")}</Text>
+
+            <TouchableOpacity style={styles.modalButton} onPress={() => answerDogPrompt(true)}>
+              <LinearGradient
+                colors={["#FFA85C", "#FF6A3D", "#F15156", "#E91E63"]}
+                style={styles.modalButtonGradient}
+              >
+                <MaterialCommunityIcons name="plus" size={20} color="#FFF" />
+                <Text style={styles.modalButtonText}>{i18n.t("ob_add")}</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.modalSecondaryButton} onPress={() => answerDogPrompt(false)}>
+              <Text style={styles.modalSecondaryButtonText}>{i18n.t("later")}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -305,5 +389,16 @@ const styles = StyleSheet.create({
     color: "#FFF",
     fontSize: 18,
     fontWeight: "bold",
+  },
+  // Ajoutés le 19.12.2026 : bouton « Plus tard » de la proposition du chien
+  modalSecondaryButton: {
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  modalSecondaryButtonText: {
+    color: "#6B7280",
+    fontSize: 16,
+    fontWeight: "600",
   },
 });

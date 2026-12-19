@@ -1381,4 +1381,9 @@ export default {
   ob_pro_modal_text_seller: "Заполните профиль продавца, чтобы продавать свои товары.",
   ob_pro_now: "Создать профиль сейчас",
   legacy_card_required_desc: "Карта нужна для активации аккаунта специалиста. Списания будут только за полученные лиды.",
+
+  // Onboarding : préférences de rencontre et ajout du chien (19.12.2026)
+  ob_meet_prefs_title: "Ваши предпочтения для встреч",
+  ob_add_dog_now_title: "Добавить вашу собаку сейчас?",
+  ob_add: "Добавить",
 };
