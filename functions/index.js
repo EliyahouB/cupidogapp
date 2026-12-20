@@ -3317,6 +3317,11 @@ exports.onProfessionalAccountWrite = functions.firestore
       // 1. Offre appliquée : Découverte tant que le premier mois n'est pas payé ; l'offre
       //    demandée est gardée dans requestedPlan.
       const updates = {};
+      // Vendeur enregistré en « awaiting_token » par une ancienne version de l'app : un vendeur ne
+      // donne jamais de carte, sa fiche part donc directement en validation (20.12.2026).
+      if (after.activityType === "seller" && after.status === "awaiting_token") {
+        updates.status = "pending";
+      }
       if (after.activityType === "service_provider") {
         const stored = normalizeProPlan(after.subscriptionPlan);
         const effective = effectiveProPlan(after);

@@ -226,6 +226,14 @@ cases.push(
   tc("Comptes PRO: le pro s'approuve lui-même", "DENY", "update", "professional_accounts/" + U, au(U),
     { ...legacyPro, status: "approved" }, { ...legacyPro, status: "pending" }),
 );
+
+// ===== Cas ajoutés le 20.12.2026 : vendeur enregistré directement en « pending » =====
+const sellerPro = { ...legacyPro, activityType: "seller", serviceCategory: null, subscriptionPlan: null, status: "pending" };
+cases.push(
+  tc("Vendeur: création en pending", "ALLOW", "create", "professional_accounts/" + U, au(U), sellerPro),
+  tc("Vendeur: création directement en approved", "DENY", "create", "professional_accounts/" + U, au(U), { ...sellerPro, status: "approved" }),
+  tc("Vendeur: passe lui-même de pending à approved", "DENY", "update", "professional_accounts/" + U, au(U), { ...sellerPro, status: "approved" }, sellerPro),
+);
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");
   auth.setRefreshToken(cfg.tokens.refresh_token);

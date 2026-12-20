@@ -237,7 +237,9 @@ function LegacyInscriptionPro({ navigation, route }) {
         logo: logoURL,
         teoudatOsek: docURL,
         tranzilaToken: null,
-        status: "awaiting_token",
+        // Ancienne ligne (avant le 20.12.2026) : status: "awaiting_token",
+        // Un vendeur ne donne jamais de carte : sa fiche complète part directement en validation.
+        status: formData.activityType === "seller" ? "pending" : "awaiting_token",
         createdAt: new Date(),
         approvedAt: null,
         rejectedAt: null,
