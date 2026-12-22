@@ -10,6 +10,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import ScreenLayout from "../components/ScreenLayout";
 import i18n, { setLocale, availableLocales } from "../utils/i18n";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { syncProfileLocale } from "../utils/syncLocale";
 
 export default function LanguageSettings({ navigation, onLocaleChange }) {
   const [currentLocale, setCurrentLocale] = useState(i18n.locale);
@@ -29,6 +30,8 @@ export default function LanguageSettings({ navigation, onLocaleChange }) {
 
   const handleSelectLanguage = async (locale) => {
     await setLocale(locale);
+    // Langue enregistrée dans le profil, pour les notifications du serveur (21.12.2026)
+    syncProfileLocale();
     setCurrentLocale(locale);
     
     Alert.alert(

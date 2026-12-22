@@ -16,6 +16,7 @@ import { createUserWithEmailAndPassword, sendEmailVerification } from "firebase/
 import { auth, db } from "../../config/firebase";
 import { doc, setDoc } from "firebase/firestore";
 import i18n from "../../utils/i18n";
+import { suggestEmailCorrection } from "../../utils/emailCheck";
 
 export default function SignUpEmail({ navigation, route }) {
   const { userType, providerType } = route.params;
@@ -42,9 +43,40 @@ export default function SignUpEmail({ navigation, route }) {
       return;
     }
 
+    // Faute de frappe probable dans le domaine (ex. « glail.com ») : on demande avant de créer
+    // le compte, sinon l'e-mail de vérification et la réinitialisation n'arrivent jamais (21.12.2026)
+    const suggestion = suggestEmailCorrection(email);
+    if (suggestion) {
+      Alert.alert(
+        i18n.t("email_typo_title"),
+        i18n.t("email_typo_question", { email: suggestion }),
+        [
+          {
+            text: i18n.t("email_typo_keep"),
+            style: "cancel",
+            onPress: () => createAccount(email.trim()),
+          },
+          {
+            text: i18n.t("email_typo_fix"),
+            onPress: () => {
+              setEmail(suggestion);
+              createAccount(suggestion);
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    createAccount(email.trim());
+  };
+
+  // Création du compte avec l'adresse confirmée (séparée de handleSignUp le 21.12.2026)
+  const createAccount = async (emailToUse) => {
     setLoading(true);
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      // Ancienne ligne : const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      const userCredential = await createUserWithEmailAndPassword(auth, emailToUse, password);
       const user = userCredential.user;
 
       await sendEmailVerification(user);
@@ -78,7 +110,8 @@ export default function SignUpEmail({ navigation, route }) {
 
       Alert.alert(
         i18n.t("account_created"),
-        i18n.t("verification_email_sent") + " " + email,
+        // Ancienne ligne : i18n.t("verification_email_sent") + " " + email,
+        i18n.t("verification_email_sent") + " " + emailToUse,
         [
           {
             text: i18n.t("ok"),

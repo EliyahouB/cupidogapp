@@ -21,6 +21,13 @@ import ScreenLayout from "../../../components/ScreenLayout";
 import { auth } from "../../../config/firebase";
 import { createProduct } from "../../../utils/marketplace";
 import i18n from "../../../utils/i18n";
+// Commission 15 % lue dans utils/pricing.js (21.12.2026), au lieu de 20 % écrit en dur
+import {
+  MARKETPLACE_COMMISSION_PERCENT,
+  SELLER_PAYOUT_PERCENT,
+  marketplaceCommission,
+  sellerPayout,
+} from "../../../utils/pricing";
 
 export default function CreateProduct({ navigation }) {
   const user = auth.currentUser;
@@ -188,7 +195,8 @@ export default function CreateProduct({ navigation }) {
       if (result.success) {
         Alert.alert(
           i18n.t("product_created"),
-          i18n.t("product_created_desc", { amount: (productData.price * 0.8).toFixed(0) }),
+          // Ancien calcul (20 %) : i18n.t("product_created_desc", { amount: (productData.price * 0.8).toFixed(0) }),
+          i18n.t("product_created_desc", { amount: sellerPayout(productData.price) }),
           [
             { 
               text: i18n.t("ok"), 
@@ -217,10 +225,12 @@ export default function CreateProduct({ navigation }) {
           
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{i18n.t("add_your_product")}</Text>
-            <Text style={styles.headerSubtitle}>{i18n.t("you_receive_80")}</Text>
+            {/* Ancienne ligne (20 %) : <Text style={styles.headerSubtitle}>{i18n.t("you_receive_80")}</Text> */}
+            <Text style={styles.headerSubtitle}>{i18n.t("cp_you_receive_percent", { percent: SELLER_PAYOUT_PERCENT })}</Text>
             <View style={styles.commissionBadge}>
               <MaterialCommunityIcons name="cash-multiple" size={20} color="#43A047" />
-              <Text style={styles.commissionText}>{i18n.t("cupidog_commission")}: 20%</Text>
+              {/* Ancienne ligne : <Text style={styles.commissionText}>{i18n.t("cupidog_commission")}: 20%</Text> */}
+              <Text style={styles.commissionText}>{i18n.t("cp_commission_percent", { percent: MARKETPLACE_COMMISSION_PERCENT })}</Text>
             </View>
           </View>
 
@@ -315,11 +325,14 @@ export default function CreateProduct({ navigation }) {
             </View>
             {formData.price && !isNaN(formData.price) && parseFloat(formData.price) > 0 && (
               <View style={styles.calculationBox}>
+                {/* Anciennes lignes (20 %) :
+                    💰 {i18n.t("you_will_receive")}: {(parseFloat(formData.price) * 0.8).toFixed(0)}₪
+                    {i18n.t("cupidog_commission")}: {(parseFloat(formData.price) * 0.2).toFixed(0)}₪ */}
                 <Text style={styles.calculationText}>
-                  💰 {i18n.t("you_will_receive")}: {(parseFloat(formData.price) * 0.8).toFixed(0)}₪
+                  💰 {i18n.t("cp_you_will_receive_amount", { amount: sellerPayout(parseFloat(formData.price)) })}
                 </Text>
                 <Text style={styles.calculationSubtext}>
-                  {i18n.t("cupidog_commission")}: {(parseFloat(formData.price) * 0.2).toFixed(0)}₪
+                  {i18n.t("cp_commission_amount", { amount: marketplaceCommission(parseFloat(formData.price)), percent: MARKETPLACE_COMMISSION_PERCENT })}
                 </Text>
               </View>
             )}

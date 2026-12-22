@@ -9,12 +9,15 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import i18n, { setLocale, availableLocales } from "../utils/i18n";
+import { syncProfileLocale } from "../utils/syncLocale";
 
 export default function LanguageChoice({ onDone }) {
   const [selected, setSelected] = useState(i18n.locale);
 
   const handleConfirm = async () => {
     await setLocale(selected);
+    // Sans effet si personne n'est connecté (choix de la langue avant l'inscription), 21.12.2026
+    syncProfileLocale();
     onDone();
   };
 

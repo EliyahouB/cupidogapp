@@ -58,3 +58,21 @@ export function getLeadPrice(category, plan) {
 export function formatPrice(amount) {
   return `${amount}${CURRENCY}`;
 }
+
+// Commission CupiDog sur les ventes de la boutique (21.12.2026). Le montant réel est calculé
+// par le serveur (MARKETPLACE_COMMISSION_RATE dans functions/index.js) ; ceci sert à l'affichage.
+export const MARKETPLACE_COMMISSION_RATE = 0.15;
+export const MARKETPLACE_COMMISSION_PERCENT = Math.round(MARKETPLACE_COMMISSION_RATE * 100); // 15
+export const SELLER_PAYOUT_PERCENT = 100 - MARKETPLACE_COMMISSION_PERCENT; // 85
+
+const roundMoney = (value) => Math.round(Number(value || 0) * 100) / 100;
+
+// Commission sur un prix de vente (arrondie au centime, comme sur le serveur)
+export function marketplaceCommission(price) {
+  return roundMoney(Number(price || 0) * MARKETPLACE_COMMISSION_RATE);
+}
+
+// Ce que le vendeur reçoit : prix moins la commission
+export function sellerPayout(price) {
+  return roundMoney(Number(price || 0) - marketplaceCommission(price));
+}

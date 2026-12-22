@@ -25,6 +25,7 @@ import GoogleAuthButton from "../components/GoogleAuthButton";
 import { auth } from "../config/firebase";
 import { sendPhoneOtp, verifyPhoneOtp } from "../utils/phoneOtp";
 import i18n from "../utils/i18n";
+import { normalizeEmail } from "../utils/emailCheck";
 
 const COUNTRIES = [
   { code: "+972", flag: "🇮🇱", name: "Israël" },
@@ -130,16 +131,36 @@ export default function SignIn({ navigation }) {
     }
   };
 
+  // Version du 21.12.2026 : adresse nettoyée, e-mail dans la langue de l'app, message honnête.
+  // Firebase ne dit pas si un compte existe (protection contre l'énumération) : il répond
+  // « succès » même pour une adresse inconnue ou mal tapée.
+  // Ancienne version :
+  // const handleResetPassword = async () => {
+  //   if (!email) { Alert.alert(i18n.t("error"), i18n.t("enter_email_reset")); return; }
+  //   try {
+  //     await sendPasswordResetEmail(auth, email);
+  //     Alert.alert(i18n.t("success"), i18n.t("reset_email_sent"));
+  //   } catch (e) {
+  //     Alert.alert(i18n.t("error"), i18n.t("error_sending_email"));
+  //   }
+  // };
   const handleResetPassword = async () => {
-    if (!email) {
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanEmail) {
       Alert.alert(i18n.t("error"), i18n.t("enter_email_reset"));
       return;
     }
     try {
-      await sendPasswordResetEmail(auth, email);
-      Alert.alert(i18n.t("success"), i18n.t("reset_email_sent"));
+      auth.languageCode = String(i18n.locale || "he").slice(0, 2);
+      await sendPasswordResetEmail(auth, cleanEmail);
+      Alert.alert(i18n.t("reset_request_title"), i18n.t("reset_request_sent", { email: cleanEmail }));
     } catch (e) {
-      Alert.alert(i18n.t("error"), i18n.t("error_sending_email"));
+      console.log("Réinitialisation du mot de passe :", e.code);
+      let message = i18n.t("error_sending_email");
+      if (e.code === "auth/invalid-email" || e.code === "auth/missing-email") message = i18n.t("invalid_email");
+      if (e.code === "auth/too-many-requests") message = i18n.t("too_many_requests");
+      if (e.code === "auth/network-request-failed") message = i18n.t("check_connection");
+      Alert.alert(i18n.t("error"), message);
     }
   };
 

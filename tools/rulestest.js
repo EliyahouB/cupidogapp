@@ -234,6 +234,13 @@ cases.push(
   tc("Vendeur: création directement en approved", "DENY", "create", "professional_accounts/" + U, au(U), { ...sellerPro, status: "approved" }),
   tc("Vendeur: passe lui-même de pending à approved", "DENY", "update", "professional_accounts/" + U, au(U), { ...sellerPro, status: "approved" }, sellerPro),
 );
+
+// ===== Cas ajoutés le 21.12.2026 : langue enregistrée dans le profil =====
+cases.push(
+  tc("Profil: le propriétaire enregistre sa langue (locale)", "ALLOW", "update", "profiles/" + U, au(U), { ...base, locale: "he" }, base),
+  tc("Profil: le propriétaire change sa langue", "ALLOW", "update", "profiles/" + U, au(U), { ...base, locale: "ru" }, { ...base, locale: "he" }),
+  tc("Profil: un autre utilisateur change la langue", "DENY", "update", "profiles/" + U, au(OTHER), { ...base, locale: "ru" }, { ...base, locale: "he" }),
+);
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");
   auth.setRefreshToken(cfg.tokens.refresh_token);

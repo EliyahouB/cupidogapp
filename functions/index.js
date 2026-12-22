@@ -1343,6 +1343,39 @@ async function notifyLeadBlocked(db, customerId, reason) {
   }
 }
 
+// Notification au prestataire pour un nouveau lead transmis (21.12.2026), dans sa langue
+// (profiles.locale) ; sinon hébreu + anglais. Ni prix ni coordonnées du client dans le texte.
+// L'app ouvre « Mes leads » à l'appui (data.type = "new_lead").
+const NEW_LEAD_MESSAGES = {
+  fr: { title: "Nouvelle demande", body: "Un client vous a envoyé une demande. Ouvrez « Mes leads » pour la voir." },
+  en: { title: "New request", body: "A customer sent you a request. Open \"My leads\" to see it." },
+  he: { title: "בקשה חדשה", body: "לקוח שלח לך בקשה. אפשר לראות אותה ב„הלידים שלי”." },
+  ru: { title: "Новая заявка", body: "Клиент отправил вам заявку. Откройте «Мои лиды», чтобы её посмотреть." },
+};
+
+async function notifyProviderNewLead(db, providerId, leadId) {
+  try {
+    const [userSnap, profileSnap] = await Promise.all([
+      db.collection("users").doc(providerId).get(),
+      db.collection("profiles").doc(providerId).get(),
+    ]);
+    const pushToken = userSnap.exists ? userSnap.data().pushToken : null;
+    if (!pushToken) return;
+    const locale = profileSnap.exists ? String(profileSnap.data().locale || "").slice(0, 2).toLowerCase() : "";
+    const msg = NEW_LEAD_MESSAGES[locale] || {
+      title: `${NEW_LEAD_MESSAGES.he.title} / ${NEW_LEAD_MESSAGES.en.title}`,
+      body: `${NEW_LEAD_MESSAGES.he.body}\n${NEW_LEAD_MESSAGES.en.body}`,
+    };
+    await admin.messaging().send({
+      token: pushToken,
+      notification: { title: msg.title, body: msg.body },
+      data: { type: "new_lead", leadId: String(leadId) },
+    });
+  } catch (err) {
+    console.error("Notification nouveau lead :", err.message);
+  }
+}
+
 // ========================================
 // FUNCTION 5b : Envoi d'une demande (lead) par le serveur — nouvelle version de l'app.
 // Les limites sont vérifiées AVANT la création : un lead refusé n'existe jamais.
@@ -1522,6 +1555,10 @@ exports.processLeadPayment = functions.firestore
           return null;
         }
 
+        // Lead transmis (payant ou gratuit) : le prestataire est prévenu une seule fois
+        // (le verrou lead_charges empêche un second passage), 21.12.2026
+        await notifyProviderNewLead(db, providerId, leadId);
+
         if (!chargeable) {
           // Même client, même prestataire, moins de 30 jours : transmis gratuitement
           await Promise.all([
@@ -1535,6 +1572,9 @@ exports.processLeadPayment = functions.firestore
           console.log(`Lead ${leadId} transmis gratuitement (même client < ${LEAD_FREE_REPEAT_DAYS} jours)`);
           return null;
         }
+      } else {
+        // Service mal configuré : le lead reste chez le prestataire, qui est donc prévenu aussi (21.12.2026)
+        await notifyProviderNewLead(db, providerId, leadId);
       }
 
       const invoiceRef = db.collection("invoices").doc(`lead_${leadId}`);

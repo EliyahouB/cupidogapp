@@ -933,6 +933,13 @@ export default {
   recent_login_required: "Connexion récente requise",
   resend_email: "Renvoyer l'e-mail",
   reset_email_sent: "E-mail de réinitialisation envoyé !",
+  // Réinitialisation et faute de frappe dans l'adresse (21.12.2026)
+  reset_request_title: "Demande envoyée",
+  reset_request_sent: "Si un compte existe pour %{email}, un e-mail de réinitialisation vient d'être envoyé. Vérifiez l'orthographe de l'adresse et vos spams.",
+  email_typo_title: "Vérifiez votre adresse",
+  email_typo_question: "Vouliez-vous dire %{email} ?",
+  email_typo_fix: "Oui, corriger",
+  email_typo_keep: "Non, garder mon adresse",
   signup_error: "Erreur d'inscription",
   sms_hint: "Vous allez recevoir un message WhatsApp",
   too_many_requests: "Trop de tentatives. Réessayez plus tard.",
@@ -1363,6 +1370,11 @@ export default {
   only_left: "Plus que %{count} en stock",
   only_in_stock: "Plus que %{count} en stock",
   product_created_desc: "Votre produit est en ligne. Vous recevrez %{amount}₪ par vente.",
+  // Ajout de produit : commission lue dans utils/pricing.js (21.12.2026)
+  cp_you_receive_percent: "Vous recevez %{percent} % du prix de vente",
+  cp_commission_percent: "Commission CupiDog : %{percent} %",
+  cp_you_will_receive_amount: "Vous recevrez : %{amount} ₪",
+  cp_commission_amount: "Commission CupiDog (%{percent} %) : %{amount} ₪",
   people_liked_dog: "Nombre de likes : %{count}",
 
   // Refonte des écrans, lot 1 : inscription et fiche pro (04.12.2026)

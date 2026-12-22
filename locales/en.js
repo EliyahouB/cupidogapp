@@ -932,6 +932,13 @@ export default {
   recent_login_required: "Please sign in again to continue",
   resend_email: "Resend email",
   reset_email_sent: "Reset email sent!",
+  // Password reset and email typo (21.12.2026)
+  reset_request_title: "Request sent",
+  reset_request_sent: "If an account exists for %{email}, a reset email has just been sent. Check the spelling of the address and your spam folder.",
+  email_typo_title: "Check your email address",
+  email_typo_question: "Did you mean %{email}?",
+  email_typo_fix: "Yes, fix it",
+  email_typo_keep: "No, keep my address",
   signup_error: "Sign up error",
   sms_hint: "You will receive a WhatsApp message shortly",
   too_many_requests: "Too many requests. Try again later.",
@@ -1364,6 +1371,11 @@ export default {
   only_left: "Only %{count} left",
   only_in_stock: "Only %{count} left in stock",
   product_created_desc: "Your product is live. You'll receive %{amount}₪ per sale.",
+  // Add product: commission read from utils/pricing.js (21.12.2026)
+  cp_you_receive_percent: "You receive %{percent}% of the sale price",
+  cp_commission_percent: "CupiDog commission: %{percent}%",
+  cp_you_will_receive_amount: "You will receive: ₪%{amount}",
+  cp_commission_amount: "CupiDog commission (%{percent}%): ₪%{amount}",
   people_liked_dog: "Likes: %{count}",
 
   // Refonte des écrans, lot 1 : inscription et fiche pro (04.12.2026)

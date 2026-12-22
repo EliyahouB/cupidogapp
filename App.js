@@ -1,7 +1,8 @@
 // App.js
 import React, { useEffect, useState } from "react";
 import { StatusBar } from "react-native";
-import { NavigationContainer } from "@react-navigation/native";
+import { NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
+import * as Notifications from "expo-notifications";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LogBox } from "react-native";
@@ -11,6 +12,7 @@ import { auth, db } from "./config/firebase";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import i18n, { loadSavedLocale } from "./utils/i18n";
 import { registerForPushNotificationsAsync } from "./utils/Notifications";
+import { syncProfileLocale } from "./utils/syncLocale";
 import { NotificationBadgeProvider } from "./contexts/NotificationBadgeContext";
 
 // Auth screens
@@ -81,6 +83,37 @@ LogBox.ignoreAllLogs(true);
 
 const Stack = createNativeStackNavigator();
 
+// Appui sur une notification (21.12.2026) : « nouveau lead » → écran Mes leads.
+// Si la navigation n'est pas encore prête (app lancée par la notification), l'écran est
+// ouvert dès qu'elle l'est (onReady).
+const navigationRef = createNavigationContainerRef();
+let pendingNotificationScreen = null;
+
+function screenForNotification(response) {
+  const content = response?.notification?.request?.content || {};
+  const remoteData = response?.notification?.request?.trigger?.remoteMessage?.data || {};
+  const type = content.data?.type || remoteData.type;
+  return type === "new_lead" ? "MesLeads" : null;
+}
+
+function openPendingNotificationScreen() {
+  if (!pendingNotificationScreen || !auth.currentUser || !navigationRef.isReady()) return;
+  const screen = pendingNotificationScreen;
+  pendingNotificationScreen = null;
+  try {
+    navigationRef.navigate(screen);
+  } catch (error) {
+    console.log("Ouverture depuis la notification impossible :", error.message);
+  }
+}
+
+function handleNotificationResponse(response) {
+  const screen = screenForNotification(response);
+  if (!screen) return;
+  pendingNotificationScreen = screen;
+  openPendingNotificationScreen();
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -106,6 +139,27 @@ export default function App() {
 
     initializeLocale();
   }, []);
+
+  // Appui sur une notification : app ouverte ou en arrière-plan (listener), app fermée (dernière réponse)
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
+    try {
+      const lastResponse = Notifications.getLastNotificationResponse();
+      if (lastResponse) {
+        handleNotificationResponse(lastResponse);
+        // Évite de rouvrir Mes leads au prochain lancement normal de l'app
+        Notifications.clearLastNotificationResponse();
+      }
+    } catch (error) {
+      console.log("Lecture de la dernière notification impossible :", error.message);
+    }
+    return () => subscription.remove();
+  }, []);
+
+  // Profil chargé : ouvre l'écran demandé par une notification reçue avant la connexion
+  useEffect(() => {
+    if (user && profileLoaded) openPendingNotificationScreen();
+  }, [user, profileLoaded]);
 
   useEffect(() => {
     let unsubscribeProfile = null;
@@ -145,6 +199,9 @@ export default function App() {
               const profile = docSnap.data();
               console.log("📄 Profile onboardingCompleted:", profile.onboardingCompleted);
               setUserProfile(profile);
+              // Langue du téléphone recopiée dans le profil si elle est absente ou différente (21.12.2026).
+              // Après l'écriture, le profil revient avec la même langue : pas de nouvelle écriture.
+              syncProfileLocale(profile.locale);
               const shouldShowOnboarding = profile.onboardingCompleted === false;
               console.log("📄 Should show onboarding:", shouldShowOnboarding);
               setOnboardingCompleted(!shouldShowOnboarding);
@@ -203,7 +260,14 @@ export default function App() {
         <NotificationBadgeProvider uid={user?.uid} profileLoaded={profileLoaded}>
           {/* La clé est sur le conteneur (et non plus sur le Stack) pour repartir d'un état
               de navigation neuf à chaque changement : déconnecté / onboarding / app. */}
-          <NavigationContainer key={user ? (onboardingCompleted ? "app" : "onboarding") : "guest"}>
+          {/* Ancienne ligne (avant le 21.12.2026) :
+              <NavigationContainer key={user ? (onboardingCompleted ? "app" : "onboarding") : "guest"}>
+              Ajout de la référence de navigation : l'appui sur une notification « nouveau lead » ouvre Mes leads. */}
+          <NavigationContainer
+            key={user ? (onboardingCompleted ? "app" : "onboarding") : "guest"}
+            ref={navigationRef}
+            onReady={openPendingNotificationScreen}
+          >
             <Stack.Navigator
             // key={user ? (onboardingCompleted ? "app" : "onboarding") : "guest"}  ← ancienne position de la clé
             screenOptions={{ headerShown: false }}

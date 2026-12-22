@@ -879,6 +879,13 @@ export default {
   recent_login_required: "Войдите снова, чтобы продолжить",
   resend_email: "Отправить письмо повторно",
   reset_email_sent: "Письмо для сброса отправлено!",
+  // Сброс пароля и опечатка в адресе (21.12.2026)
+  reset_request_title: "Запрос отправлен",
+  reset_request_sent: "Если для %{email} существует аккаунт, письмо для сброса пароля только что отправлено. Проверьте написание адреса и папку «Спам».",
+  email_typo_title: "Проверьте адрес email",
+  email_typo_question: "Возможно, вы имели в виду %{email}?",
+  email_typo_fix: "Да, исправить",
+  email_typo_keep: "Нет, оставить мой адрес",
   signup_error: "Ошибка регистрации",
   sms_hint: "Вы получите сообщение WhatsApp",
   too_many_requests: "Слишком много запросов. Попробуйте позже.",
@@ -1313,6 +1320,11 @@ export default {
   only_left: "Осталось: %{count} шт.",
   only_in_stock: "В наличии: %{count} шт.",
   product_created_desc: "Ваш товар опубликован. Вы получите %{amount}₪ с каждой продажи.",
+  // Добавление товара: комиссия из utils/pricing.js (21.12.2026)
+  cp_you_receive_percent: "Вы получаете %{percent}% от цены продажи",
+  cp_commission_percent: "Комиссия CupiDog: %{percent}%",
+  cp_you_will_receive_amount: "Вы получите: %{amount} ₪",
+  cp_commission_amount: "Комиссия CupiDog (%{percent}%): %{amount} ₪",
   people_liked_dog: "Лайков: %{count}",
 
   // Refonte des écrans, lot 1 : inscription et fiche pro (04.12.2026)

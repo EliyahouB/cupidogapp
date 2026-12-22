@@ -97,7 +97,9 @@ export default function MesLeads({ navigation }) {
 
   if (loading) {
     return (
-      <ScreenLayout title={i18n.t("my_requests")} navigation={navigation} showBack>
+      // Ancienne ligne : <ScreenLayout title={i18n.t("my_requests")} navigation={navigation} showBack>
+      // (« Mes demandes » est le titre de l'écran client ; corrigé le 21.12.2026)
+      <ScreenLayout title={i18n.t("my_leads")} navigation={navigation} showBack>
         <View style={styles.loading}>
           <ActivityIndicator size="large" color="#1976D2" />
         </View>
@@ -109,7 +111,8 @@ export default function MesLeads({ navigation }) {
   const counts = getStatusCounts();
 
   return (
-    <ScreenLayout title={i18n.t("my_requests")} navigation={navigation} showBack>
+    // Ancienne ligne : <ScreenLayout title={i18n.t("my_requests")} navigation={navigation} showBack>
+    <ScreenLayout title={i18n.t("my_leads")} navigation={navigation} showBack>
       <View style={styles.container}>
         <View style={styles.filters}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersScroll}>

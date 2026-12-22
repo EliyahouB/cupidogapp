@@ -958,6 +958,13 @@ export default {
   recent_login_required: "נדרשת כניסה אחרונה",
   resend_email: "שלח/י מייל שוב",
   reset_email_sent: "מייל לאיפוס נשלח!",
+  // איפוס סיסמה ושגיאת הקלדה בכתובת (21.12.2026)
+  reset_request_title: "הבקשה נשלחה",
+  reset_request_sent: "אם קיים חשבון עבור %{email}, נשלח עכשיו מייל לאיפוס הסיסמה. כדאי לבדוק את איות הכתובת ואת תיקיית הספאם.",
+  email_typo_title: "בדיקת כתובת המייל",
+  email_typo_question: "האם הכוונה ל-%{email}?",
+  email_typo_fix: "כן, לתקן",
+  email_typo_keep: "לא, להשאיר את הכתובת",
   signup_error: "שגיאת הרשמה",
   sms_hint: "תקבל/י הודעת WhatsApp בקרוב",
   too_many_requests: "יותר מדי ניסיונות. נסה/י שוב מאוחר יותר.",
@@ -1388,6 +1395,11 @@ export default {
   only_left: "במלאי: %{count} בלבד",
   only_in_stock: "במלאי: %{count} בלבד",
   product_created_desc: "המוצר שלך פורסם. על כל מכירה תקבל/י %{amount}₪.",
+  // הוספת מוצר: העמלה נקראת מ-utils/pricing.js (21.12.2026)
+  cp_you_receive_percent: "%{percent}% ממחיר המכירה מועברים אליך",
+  cp_commission_percent: "עמלת CupiDog: %{percent}%",
+  cp_you_will_receive_amount: "הסכום שיועבר אליך: %{amount} ₪",
+  cp_commission_amount: "עמלת CupiDog (%{percent}%): %{amount} ₪",
   people_liked_dog: "מספר לייקים: %{count}",
 
   // Refonte des écrans, lot 1 : inscription et fiche pro (04.12.2026)
