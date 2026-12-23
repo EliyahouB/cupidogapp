@@ -1458,4 +1458,21 @@ export default {
   ob_meet_prefs_title: "Your meeting preferences",
   ob_add_dog_now_title: "Add your dog now?",
   ob_add: "Add",
+
+  // Étape D : Mes leads (prestataire) et Mes demandes (client) (23.12.2026)
+  ml_charged: "Charged: %{amount} ₪",
+  ml_free: "Free",
+  ml_free_reason: "Same customer, less than 30 days",
+  ml_charge_in_progress: "Charge in progress…",
+  ml_payment_pending: "Payment pending: please update your card",
+  ml_update_card: "Update my card",
+  ml_payment_refused: "Payment declined: please contact support",
+  ml_contacts_hidden: "The customer's contact details will appear after payment.",
+  ml_customer: "Customer",
+  ml_message_label: "Message:",
+  ml_rate_label: "Rate",
+  myl_not_sent: "Not sent",
+  myl_reason_daily_limit: "Daily request limit reached. You can try again tomorrow.",
+  myl_reason_unverified: "Your email address was not verified when the request was sent.",
+  myl_reason_other: "This request could not be sent to the provider.",
 };

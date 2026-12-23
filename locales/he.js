@@ -1482,4 +1482,21 @@ export default {
   ob_meet_prefs_title: "העדפות המפגש שלכם",
   ob_add_dog_now_title: "להוסיף את הכלב שלכם עכשיו?",
   ob_add: "הוספה",
+
+  // Étape D : Mes leads (prestataire) et Mes demandes (client) (23.12.2026)
+  ml_charged: "חויב: %{amount} ₪",
+  ml_free: "חינם",
+  ml_free_reason: "אותו לקוח, פחות מ-30 יום",
+  ml_charge_in_progress: "החיוב בתהליך…",
+  ml_payment_pending: "התשלום ממתין: יש לעדכן את הכרטיס",
+  ml_update_card: "עדכון הכרטיס",
+  ml_payment_refused: "התשלום נדחה: יש לפנות לתמיכה",
+  ml_contacts_hidden: "פרטי הקשר של הלקוח יוצגו לאחר התשלום.",
+  ml_customer: "לקוח",
+  ml_message_label: "הודעה:",
+  ml_rate_label: "שיעור",
+  myl_not_sent: "לא הועברה",
+  myl_reason_daily_limit: "מגבלת הבקשות היומית הושגה. אפשר לנסות שוב מחר.",
+  myl_reason_unverified: "כתובת המייל לא הייתה מאומתת בזמן השליחה.",
+  myl_reason_other: "לא ניתן היה להעביר את הבקשה לנותן השירות.",
 };

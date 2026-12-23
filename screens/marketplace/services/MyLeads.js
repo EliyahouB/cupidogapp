@@ -91,6 +91,16 @@ export default function MyLeads({ navigation }) {
     return "store";
   };
 
+  // Ajout du 23.12.2026 (étape D) : demande non transmise au prestataire (bloquée par le serveur)
+  const isBlockedLead = (lead) =>
+    lead.status === "blocked" || lead.paymentStatus === "blocked";
+
+  const getBlockedReasonText = (lead) => {
+    if (lead.blockedReason === "daily_limit") return i18n.t("myl_reason_daily_limit");
+    if (lead.blockedReason === "unverified_account") return i18n.t("myl_reason_unverified");
+    return i18n.t("myl_reason_other");
+  };
+
   if (loading) {
     return (
       <ScreenLayout title={i18n.t("my_requests")} navigation={navigation} showBack>
@@ -135,22 +145,31 @@ export default function MyLeads({ navigation }) {
         </View>
 
         <View style={styles.leadsList}>
-          {leads.map((lead) => (
+          {leads.map((lead) => {
+            const blocked = isBlockedLead(lead);
+            return (
             <View key={lead.id} style={styles.leadCard}>
-              
+
               <View style={styles.leadHeader}>
                 <View style={styles.leadIcon}>
-                  <MaterialCommunityIcons 
-                    name={getCategoryIcon(lead.category)} 
-                    size={24} 
-                    color="#1976D2" 
+                  <MaterialCommunityIcons
+                    // Ancien (23.12.2026) : name={getCategoryIcon(lead.category)}
+                    name={getCategoryIcon(lead.serviceCategory || lead.category)}
+                    size={24}
+                    color="#1976D2"
                   />
                 </View>
                 <View style={styles.leadInfo}>
                   <Text style={styles.leadName}>{lead.providerName}</Text>
                   <Text style={styles.leadDate}>{formatDate(lead.createdAt)}</Text>
                 </View>
-                {lead.hasBeenRated && (
+                {blocked && (
+                  <View style={styles.notSentBadge}>
+                    <MaterialCommunityIcons name="close-circle-outline" size={14} color="#B91C1C" />
+                    <Text style={styles.notSentText}>{i18n.t("myl_not_sent")}</Text>
+                  </View>
+                )}
+                {!blocked && lead.hasBeenRated && (
                   <View style={styles.ratedBadge}>
                     <MaterialCommunityIcons name="star" size={14} color="#FFD700" />
                     <Text style={styles.ratedText}>{i18n.t("rated")}</Text>
@@ -160,7 +179,15 @@ export default function MyLeads({ navigation }) {
 
               <Text style={styles.leadMessage} numberOfLines={2}>{lead.message}</Text>
 
-              {canRate(lead) && (
+              {blocked && (
+                <View style={styles.notSentBox}>
+                  <MaterialCommunityIcons name="information-outline" size={16} color="#B91C1C" />
+                  <Text style={styles.notSentReason}>{getBlockedReasonText(lead)}</Text>
+                </View>
+              )}
+
+              {/* Ancien (23.12.2026) : {canRate(lead) && ( — sans exclure les demandes non transmises */}
+              {!blocked && canRate(lead) && (
                 <TouchableOpacity
                   style={styles.rateButton}
                   onPress={() => navigation.navigate("RateService", { lead: lead })}
@@ -184,7 +211,8 @@ export default function MyLeads({ navigation }) {
                 </TouchableOpacity>
               )}
 
-              {!canRate(lead) && (
+              {/* Ancien (23.12.2026) : {!canRate(lead) && ( */}
+              {!blocked && !canRate(lead) && (
                 <View style={styles.waitingBox}>
                   <MaterialCommunityIcons name="clock-outline" size={16} color="#6B7280" />
                   <Text style={styles.waitingText}>
@@ -194,7 +222,9 @@ export default function MyLeads({ navigation }) {
               )}
 
             </View>
-          ))}
+            );
+          })}
+          {/* Ancien (23.12.2026) : la liste se terminait par ))} (map sans variable « blocked ») */}
         </View>
 
       </ScrollView>
@@ -353,5 +383,36 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#6B7280",
     marginLeft: 8,
+  },
+  // ===== Ajouts du 23.12.2026 : demande non transmise =====
+  notSentBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FEF2F2",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    gap: 4,
+  },
+  notSentText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  notSentBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    gap: 8,
+  },
+  notSentReason: {
+    flex: 1,
+    fontSize: 13,
+    color: "#B91C1C",
   },
 });

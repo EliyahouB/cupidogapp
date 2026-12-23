@@ -1407,4 +1407,21 @@ export default {
   ob_meet_prefs_title: "Ваши предпочтения для встреч",
   ob_add_dog_now_title: "Добавить вашу собаку сейчас?",
   ob_add: "Добавить",
+
+  // Étape D : Mes leads (prestataire) et Mes demandes (client) (23.12.2026)
+  ml_charged: "Списано: %{amount} ₪",
+  ml_free: "Бесплатно",
+  ml_free_reason: "Тот же клиент, менее 30 дней",
+  ml_charge_in_progress: "Списание выполняется…",
+  ml_payment_pending: "Оплата ожидается: обновите данные карты",
+  ml_update_card: "Обновить карту",
+  ml_payment_refused: "Оплата отклонена: обратитесь в поддержку",
+  ml_contacts_hidden: "Контакты клиента появятся после оплаты.",
+  ml_customer: "Клиент",
+  ml_message_label: "Сообщение:",
+  ml_rate_label: "Процент",
+  myl_not_sent: "Не отправлена",
+  myl_reason_daily_limit: "Достигнут дневной лимит заявок. Попробуйте снова завтра.",
+  myl_reason_unverified: "Ваш адрес эл. почты не был подтверждён на момент отправки.",
+  myl_reason_other: "Не удалось передать эту заявку специалисту.",
 };

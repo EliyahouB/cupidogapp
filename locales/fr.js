@@ -1457,4 +1457,21 @@ export default {
   ob_meet_prefs_title: "Vos préférences de rencontre",
   ob_add_dog_now_title: "Ajouter votre chien maintenant ?",
   ob_add: "Ajouter",
+
+  // Étape D : Mes leads (prestataire) et Mes demandes (client) (23.12.2026)
+  ml_charged: "Débité : %{amount} ₪",
+  ml_free: "Gratuit",
+  ml_free_reason: "Même client, moins de 30 jours",
+  ml_charge_in_progress: "Débit en cours…",
+  ml_payment_pending: "Paiement en attente : mettez à jour votre carte",
+  ml_update_card: "Mettre à jour ma carte",
+  ml_payment_refused: "Paiement refusé : contactez le support",
+  ml_contacts_hidden: "Les coordonnées du client s'afficheront après le paiement.",
+  ml_customer: "Client",
+  ml_message_label: "Message :",
+  ml_rate_label: "Taux",
+  myl_not_sent: "Non transmise",
+  myl_reason_daily_limit: "Limite de demandes atteinte pour aujourd'hui. Vous pourrez réessayer demain.",
+  myl_reason_unverified: "Votre adresse e-mail n'était pas vérifiée au moment de l'envoi.",
+  myl_reason_other: "Cette demande n'a pas pu être transmise au prestataire.",
 };

@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from "react";
+// Ancienne ligne : import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import {
   View,
   Text,
@@ -20,9 +22,41 @@ export default function MesLeads({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState("pending");
 
-  useEffect(() => {
-    loadLeads();
-  }, []);
+  // Ancien chargement (une seule fois à l'ouverture) :
+  // useEffect(() => {
+  //   loadLeads();
+  // }, []);
+  // Depuis le 23.12.2026 : rechargé à chaque retour sur l'écran (par exemple après la mise à jour
+  // de la carte, qui relance le débit des leads en attente).
+  useFocusEffect(
+    useCallback(() => {
+      loadLeads();
+    }, [])
+  );
+
+  // ===== Paiement et coordonnées (23.12.2026) =====
+  // Le prix affiché est celui réellement débité (amountCharged), jamais leadPrice (envoyé par l'app).
+  // Lead récent sans statut de paiement : le serveur est en train de le traiter.
+  const isRecentLead = (lead) => {
+    const created = lead.createdAt?.toDate?.();
+    return created ? Date.now() - created.getTime() < 10 * 60 * 1000 : false;
+  };
+
+  // Coordonnées visibles seulement si le serveur les a recopiées dans le lead (paiement réussi)
+  const hasContacts = (lead) =>
+    lead.contactsLocked !== true && Boolean(lead.customerPhone || lead.customerEmail || lead.customerName);
+
+  // "paid" | "free" | "pending" | "refused" | "processing" | null (ancien lead sans paiement)
+  const getPaymentKind = (lead) => {
+    switch (lead.paymentStatus) {
+      case "paid": return "paid";
+      case "free_duplicate": return "free";
+      case "pending_token":
+      case "failed": return "pending";
+      case "retry_failed": return "refused";
+      default: return isRecentLead(lead) ? "processing" : null;
+    }
+  };
 
   const getLocale = () => {
     if (i18n.locale === "he") return "he-IL";
@@ -37,7 +71,9 @@ export default function MesLeads({ navigation }) {
 
     try {
       const data = await getLeadsByProvider(user.uid);
-      setLeads(data);
+      // Ancienne ligne : setLeads(data);
+      // Leads bloqués écartés (le serveur leur retire déjà le prestataire ; double sécurité), 23.12.2026
+      setLeads(data.filter((lead) => lead.status !== "blocked" && lead.paymentStatus !== "blocked"));
     } catch (error) {
       console.error("Erreur loadLeads:", error);
     } finally {
@@ -167,18 +203,26 @@ export default function MesLeads({ navigation }) {
             </View>
           ) : (
             <View style={styles.leadsList}>
-              {filteredLeads.map((lead) => (
+              {filteredLeads.map((lead) => {
+                // Version du 23.12.2026 : coordonnées seulement après paiement réussi, montant réellement débité
+                const showContacts = hasContacts(lead);
+                const paymentKind = getPaymentKind(lead);
+                return (
                 <View key={lead.id} style={styles.leadCard}>
                   <View style={styles.leadHeader}>
                     <View style={styles.leadHeaderLeft}>
-                      <MaterialCommunityIcons name="account" size={20} color="#003366" />
-                      <Text style={styles.customerName}>{lead.customerName}</Text>
+                      <MaterialCommunityIcons name="account" size={18} color="#003366" />
+                      {/* Ancienne ligne : <Text style={styles.customerName}>{lead.customerName}</Text> */}
+                      <Text style={styles.customerName} numberOfLines={1}>
+                        {showContacts && lead.customerName ? lead.customerName : i18n.t("ml_customer")}
+                      </Text>
                     </View>
                     <View style={[styles.statusBadge, { backgroundColor: getStatusColor(lead.status) }]}>
                       <Text style={styles.statusBadgeText}>{getStatusLabel(lead.status)}</Text>
                     </View>
                   </View>
 
+                  {/* Ancienne section (coordonnées toujours affichées) :
                   <View style={styles.contactSection}>
                     <View style={styles.contactRow}>
                       <MaterialCommunityIcons name="phone" size={16} color="#6B7280" />
@@ -190,18 +234,82 @@ export default function MesLeads({ navigation }) {
                         <Text style={styles.contactText}>{lead.customerEmail}</Text>
                       </View>
                     )}
-                  </View>
+                  </View> */}
+                  {showContacts ? (
+                    <View style={styles.contactSection}>
+                      {!!lead.customerPhone && (
+                        <View style={styles.contactRow}>
+                          <MaterialCommunityIcons name="phone" size={16} color="#6B7280" />
+                          <Text style={styles.contactText}>{lead.customerPhone}</Text>
+                        </View>
+                      )}
+                      {!!lead.customerEmail && (
+                        <View style={styles.contactRow}>
+                          <MaterialCommunityIcons name="email" size={16} color="#6B7280" />
+                          <Text style={styles.contactText}>{lead.customerEmail}</Text>
+                        </View>
+                      )}
+                    </View>
+                  ) : (
+                    <View style={[styles.lockedBox, paymentKind === "refused" && styles.lockedBoxRefused]}>
+                      <View style={styles.lockedRow}>
+                        <MaterialCommunityIcons
+                          name={paymentKind === "refused" ? "alert-circle" : "lock-outline"}
+                          size={18}
+                          color={paymentKind === "refused" ? "#DC2626" : "#B45309"}
+                        />
+                        <Text style={[styles.lockedText, paymentKind === "refused" && styles.lockedTextRefused]}>
+                          {paymentKind === "pending"
+                            ? i18n.t("ml_payment_pending")
+                            : paymentKind === "refused"
+                              ? i18n.t("ml_payment_refused")
+                              : i18n.t("ml_contacts_hidden")}
+                        </Text>
+                      </View>
+                      {paymentKind === "pending" && (
+                        <TouchableOpacity
+                          style={styles.updateCardButton}
+                          onPress={() => navigation.navigate("AddProCard")}
+                        >
+                          <MaterialCommunityIcons name="credit-card-refresh-outline" size={16} color="#FFF" />
+                          <Text style={styles.updateCardText}>{i18n.t("ml_update_card")}</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
 
                   <View style={styles.messageSection}>
-                    <Text style={styles.messageLabel}>{i18n.t("message")} :</Text>
+                    {/* Ancienne ligne : <Text style={styles.messageLabel}>{i18n.t("message")} :</Text> */}
+                    <Text style={styles.messageLabel}>{i18n.t("ml_message_label")}</Text>
                     <Text style={styles.messageText}>{lead.message}</Text>
                   </View>
 
                   <View style={styles.infoSection}>
+                    {/* Ancienne ligne (prix envoyé par l'app du client, pas le montant débité) :
                     <View style={styles.infoRow}>
                       <MaterialCommunityIcons name="cash" size={16} color="#43A047" />
                       <Text style={styles.infoText}>{i18n.t("lead_price")} : {lead.leadPrice}₪</Text>
-                    </View>
+                    </View> */}
+                    {paymentKind === "paid" && (
+                      <View style={styles.infoRow}>
+                        <MaterialCommunityIcons name="cash-check" size={16} color="#43A047" />
+                        <Text style={styles.infoText}>{i18n.t("ml_charged", { amount: Number(lead.amountCharged || 0) })}</Text>
+                      </View>
+                    )}
+                    {paymentKind === "free" && (
+                      <View style={styles.infoRow}>
+                        <View style={styles.freeBadge}>
+                          <Text style={styles.freeBadgeText}>{i18n.t("ml_free")}</Text>
+                        </View>
+                        <Text style={styles.infoText}>{i18n.t("ml_free_reason")}</Text>
+                      </View>
+                    )}
+                    {paymentKind === "processing" && (
+                      <View style={styles.infoRow}>
+                        <MaterialCommunityIcons name="clock-outline" size={16} color="#6B7280" />
+                        <Text style={styles.infoText}>{i18n.t("ml_charge_in_progress")}</Text>
+                      </View>
+                    )}
                     <View style={styles.infoRow}>
                       <MaterialCommunityIcons name="calendar" size={16} color="#6B7280" />
                       <Text style={styles.infoText}>
@@ -212,20 +320,24 @@ export default function MesLeads({ navigation }) {
 
                   {lead.status === "pending" && (
                     <View style={styles.actions}>
+                      {/* « Marquer comme contacté » seulement si les coordonnées sont visibles (23.12.2026) ;
+                          texte qui peut passer à la ligne pour ne plus couper l'icône */}
+                      {showContacts && (
                       <TouchableOpacity
                         style={[styles.actionButton, styles.actionButtonContact]}
                         onPress={() => handleStatusChange(lead.id, "contacted")}
                       >
-                        <MaterialCommunityIcons name="phone-check" size={18} color="#FFF" />
-                        <Text style={styles.actionButtonText}>{i18n.t("mark_contacted")}</Text>
+                        <MaterialCommunityIcons name="phone-check" size={16} color="#FFF" />
+                        <Text style={styles.actionButtonText} numberOfLines={2}>{i18n.t("mark_contacted")}</Text>
                       </TouchableOpacity>
+                      )}
 
                       <TouchableOpacity
                         style={[styles.actionButton, styles.actionButtonCancel]}
                         onPress={() => handleStatusChange(lead.id, "cancelled")}
                       >
-                        <MaterialCommunityIcons name="close-circle" size={18} color="#FFF" />
-                        <Text style={styles.actionButtonText}>{i18n.t("refuse")}</Text>
+                        <MaterialCommunityIcons name="close-circle" size={16} color="#FFF" />
+                        <Text style={styles.actionButtonText} numberOfLines={2}>{i18n.t("refuse")}</Text>
                       </TouchableOpacity>
                     </View>
                   )}
@@ -236,13 +348,14 @@ export default function MesLeads({ navigation }) {
                         style={[styles.actionButton, styles.actionButtonComplete]}
                         onPress={() => handleStatusChange(lead.id, "completed")}
                       >
-                        <MaterialCommunityIcons name="check-circle" size={18} color="#FFF" />
-                        <Text style={styles.actionButtonText}>{i18n.t("mark_completed")}</Text>
+                        <MaterialCommunityIcons name="check-circle" size={16} color="#FFF" />
+                        <Text style={styles.actionButtonText} numberOfLines={2}>{i18n.t("mark_completed")}</Text>
                       </TouchableOpacity>
                     </View>
                   )}
                 </View>
-              ))}
+                );
+              })}
             </View>
           )}
         </ScrollView>
@@ -261,7 +374,9 @@ export default function MesLeads({ navigation }) {
               <Text style={styles.statValue}>
                 {counts.completed > 0 ? Math.round((counts.completed / leads.length) * 100) : 0}%
               </Text>
-              <Text style={styles.statLabel}>{i18n.t("rate")}</Text>
+              {/* Ancienne ligne (« Noter » : verbe de notation, pas un taux) :
+                  <Text style={styles.statLabel}>{i18n.t("rate")}</Text> */}
+              <Text style={styles.statLabel}>{i18n.t("ml_rate_label")}</Text>
             </View>
           </View>
         )}
@@ -290,8 +405,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14, // avant : 16
+    paddingVertical: 6, // avant : 8
     borderRadius: 20,
     backgroundColor: "#F3F4F6",
     marginRight: 8,
@@ -300,7 +415,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#1976D2",
   },
   filterText: {
-    fontSize: 14,
+    fontSize: 13, // avant : 14
     fontWeight: "600",
     color: "#6B7280",
   },
@@ -328,7 +443,7 @@ const styles = StyleSheet.create({
   leadCard: {
     backgroundColor: "#FFF",
     borderRadius: 12,
-    padding: 16,
+    padding: 14, // avant : 16
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
@@ -348,7 +463,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   customerName: {
-    fontSize: 16,
+    fontSize: 15, // avant : 16
     fontWeight: "bold",
     color: "#003366",
   },
@@ -375,7 +490,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   contactText: {
-    fontSize: 14,
+    fontSize: 13, // avant : 14
     color: "#003366",
   },
   messageSection: {
@@ -391,7 +506,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   messageText: {
-    fontSize: 14,
+    fontSize: 13, // avant : 14
     color: "#003366",
     lineHeight: 20,
   },
@@ -405,7 +520,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   infoText: {
-    fontSize: 13,
+    fontSize: 12, // avant : 13
     color: "#6B7280",
   },
   actions: {
@@ -418,7 +533,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 10,
+    paddingVertical: 8, // avant : 10
+    paddingHorizontal: 8, // ajouté le 23.12.2026 : marge pour que l'icône ne soit pas coupée
     borderRadius: 8,
   },
   actionButtonContact: {
@@ -431,9 +547,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#DC2626",
   },
   actionButtonText: {
-    fontSize: 13,
+    fontSize: 12, // avant : 13
     fontWeight: "bold",
     color: "#FFF",
+    flexShrink: 1, // ajouté le 23.12.2026 : le texte se réduit au lieu de pousser l'icône
+    textAlign: "center",
   },
   statsFooter: {
     position: "absolute",
@@ -444,20 +562,74 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderTopWidth: 1,
     borderTopColor: "#E5E7EB",
-    paddingVertical: 16,
+    paddingVertical: 10, // avant : 16
   },
   statItem: {
     flex: 1,
     alignItems: "center",
   },
   statValue: {
-    fontSize: 24,
+    fontSize: 18, // avant : 24
     fontWeight: "bold",
     color: "#1976D2",
   },
   statLabel: {
-    fontSize: 12,
+    fontSize: 11, // avant : 12
     color: "#6B7280",
     marginTop: 4,
+  },
+  // ===== Ajouts du 23.12.2026 : paiement en attente, coordonnées cachées, lead gratuit =====
+  lockedBox: {
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: 10,
+    padding: 10,
+    gap: 8,
+    marginBottom: 12,
+  },
+  lockedBoxRefused: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+  },
+  lockedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  lockedText: {
+    flex: 1,
+    fontSize: 13,
+    color: "#92400E",
+  },
+  lockedTextRefused: {
+    color: "#B91C1C",
+  },
+  updateCardButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#1976D2",
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignSelf: "flex-start",
+  },
+  updateCardText: {
+    fontSize: 12,
+    fontWeight: "bold",
+    color: "#FFF",
+  },
+  freeBadge: {
+    backgroundColor: "#43A047",
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  freeBadgeText: {
+    fontSize: 11,
+    fontWeight: "bold",
+    color: "#FFF",
   },
 });
