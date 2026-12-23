@@ -13,10 +13,15 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import ScreenLayout from "../../../components/ScreenLayout";
-import { auth } from "../../../config/firebase";
-import { createLead } from "../../../utils/marketplace";
+// Depuis le 23.12.2026 : la demande passe par le serveur (submitLead) et aucun prix n'est envoyé.
+// Anciens imports, conservés pour retour arrière :
+// import { auth } from "../../../config/firebase";
+// import { createLead } from "../../../utils/marketplace";
+// import { getLeadPrice } from "../../../utils/pricing";
+import { auth, functions } from "../../../config/firebase";
+import { httpsCallable } from "firebase/functions";
+import { sendEmailVerification } from "firebase/auth";
 import i18n from "../../../utils/i18n";
-import { getLeadPrice } from "../../../utils/pricing";
 
 export default function LeadForm({ route, navigation }) {
   const { service } = route.params;
@@ -37,7 +42,8 @@ export default function LeadForm({ route, navigation }) {
   // const leadPrice = service.abonnement === "pro_plus"
   //   ? service.leadPrices.pro_plus
   //   : service.leadPrices.pro;
-  const leadPrice = getLeadPrice(service.category, service.abonnement);
+  // Désactivé le 23.12.2026 : le client ne voit ni n'envoie jamais le prix du lead (fixé par le serveur).
+  // const leadPrice = getLeadPrice(service.category, service.abonnement);
 
   const handleSubmit = () => {
     if (!formData.customerName.trim()) {
@@ -63,42 +69,93 @@ export default function LeadForm({ route, navigation }) {
     );
   };
 
+  // Ancienne version (création directe du lead par l'app, avec le prix), conservée pour retour arrière :
+  // const sendLead = async () => {
+  //   setLoading(true);
+  //   try {
+  //     const leadData = {
+  //       serviceId: service.id, providerId: service.providerId, providerName: service.businessName,
+  //       customerId: user.uid, customerName: formData.customerName,
+  //       customerPhone: phonePrefix + formData.customerPhone, customerEmail: formData.customerEmail,
+  //       message: formData.message, leadPrice: leadPrice, serviceCategory: service.category,
+  //     };
+  //     const result = await createLead(leadData);
+  //     if (result.success) {
+  //       Alert.alert(i18n.t("request_sent"), `${service.businessName} ${i18n.t("received_your_request")}`,
+  //         [{ text: i18n.t("ok"), onPress: () => navigation.goBack() }]);
+  //     } else {
+  //       Alert.alert(i18n.t("error"), i18n.t("error_sending_request"));
+  //     }
+  //   } catch (error) {
+  //     console.error("Erreur sendLead:", error);
+  //     Alert.alert(i18n.t("error"), i18n.t("error_occurred"));
+  //   } finally {
+  //     setLoading(false);
+  //   }
+  // };
+
+  // Renvoi de l'e-mail de vérification (compte e-mail pas encore vérifié), 23.12.2026
+  const resendVerificationEmail = async () => {
+    const current = auth.currentUser;
+    if (!current || !current.email) {
+      Alert.alert(i18n.t("error"), i18n.t("error_occurred"));
+      return;
+    }
+    try {
+      auth.languageCode = String(i18n.locale || "he").slice(0, 2);
+      await sendEmailVerification(current);
+      Alert.alert(i18n.t("lf_verification_sent_title"), i18n.t("lf_verification_sent", { email: current.email }));
+    } catch (e) {
+      console.log("Renvoi de l'e-mail de vérification :", e.code);
+      let message = i18n.t("error_sending_email");
+      if (e.code === "auth/too-many-requests") message = i18n.t("too_many_requests");
+      if (e.code === "auth/network-request-failed") message = i18n.t("check_connection");
+      Alert.alert(i18n.t("error"), message);
+    }
+  };
+
+  // Demande envoyée au serveur (submitLead) : limites, compte vérifié et prix gérés par le serveur.
+  // Le client n'apprend jamais si la demande est payante ou gratuite pour le prestataire.
   const sendLead = async () => {
     setLoading(true);
-
     try {
-      const leadData = {
+      const submitLead = httpsCallable(functions, "submitLead");
+      await submitLead({
         serviceId: service.id,
-        providerId: service.providerId,
-        providerName: service.businessName,
-        customerId: user.uid,
-        customerName: formData.customerName,
-        customerPhone: phonePrefix + formData.customerPhone,
-        customerEmail: formData.customerEmail,
+        customerName: formData.customerName.trim(),
+        customerPhone: phonePrefix + formData.customerPhone.trim(),
+        customerEmail: formData.customerEmail.trim(),
         message: formData.message,
-        leadPrice: leadPrice,
-        serviceCategory: service.category,
-      };
+      });
+      Alert.alert(
+        i18n.t("request_sent"),
+        `${service.businessName} ${i18n.t("received_your_request")}`,
+        [{ text: i18n.t("ok"), onPress: () => navigation.goBack() }]
+      );
+    } catch (error) {
+      const code = String((error && error.message) || "");
+      console.log("Demande refusée par le serveur :", error && error.code, code);
 
-      const result = await createLead(leadData);
-
-      if (result.success) {
+      if (code === "account_not_verified") {
         Alert.alert(
-          i18n.t("request_sent"),
-          `${service.businessName} ${i18n.t("received_your_request")}`,
+          i18n.t("lf_verify_title"),
+          i18n.t("lf_err_not_verified"),
           [
-            { 
-              text: i18n.t("ok"), 
-              onPress: () => navigation.goBack() 
-            }
+            { text: i18n.t("cancel"), style: "cancel" },
+            { text: i18n.t("lf_resend_verification"), onPress: resendVerificationEmail },
           ]
         );
-      } else {
-        Alert.alert(i18n.t("error"), i18n.t("error_sending_request"));
+        return;
       }
-    } catch (error) {
-      console.error("Erreur sendLead:", error);
-      Alert.alert(i18n.t("error"), i18n.t("error_occurred"));
+
+      let message = i18n.t("error_occurred");
+      if (code === "lead_daily_limit") message = i18n.t("lf_err_daily_limit");
+      else if (code === "service_unavailable") message = i18n.t("lf_err_service_unavailable");
+      else if (code === "own_service") message = i18n.t("lf_err_own_service");
+      else if (error && (error.code === "functions/unavailable" || error.code === "functions/deadline-exceeded")) {
+        message = i18n.t("check_connection");
+      }
+      Alert.alert(i18n.t("error"), message);
     } finally {
       setLoading(false);
     }
