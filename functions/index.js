@@ -1377,6 +1377,72 @@ async function notifyProviderNewLead(db, providerId, leadId) {
 }
 
 // ========================================
+// COORDONNÉES DES LEADS (décision du 22.12.2026)
+// - lead_contacts/{leadId} est le COFFRE : copie complète des coordonnées du client, lisible
+//   seulement par le client et l'admin (jamais par le prestataire), écrit par le serveur.
+// - Les coordonnées sont recopiées DANS le lead seulement quand le paiement a réussi
+//   (paid ou free_duplicate) : contactsLocked = false. Sinon elles sont retirées du lead
+//   (après recopie dans le coffre) : contactsLocked = true.
+// - Le message de la demande reste dans le lead (ce n'est pas une coordonnée).
+// ========================================
+const LEAD_CONTACT_FIELDS = ["customerName", "customerPhone", "customerEmail"];
+
+// Coordonnées présentes (chaînes non vides) dans un objet lead ou coffre
+function pickLeadContacts(source) {
+  const contacts = {};
+  for (const key of LEAD_CONTACT_FIELDS) {
+    const value = source ? source[key] : null;
+    if (typeof value === "string" && value.trim()) contacts[key] = value;
+  }
+  return contacts;
+}
+
+// Copie dans le coffre (fusion) : une valeur déjà enregistrée n'est jamais remplacée par du vide
+async function saveLeadContactsToVault(db, leadId, lead, contacts) {
+  if (!Object.keys(contacts).length) return;
+  await db.collection("lead_contacts").doc(leadId).set({
+    leadId,
+    customerId: lead.customerId || null,
+    providerId: lead.providerId || lead.blockedProviderId || null,
+    ...contacts,
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
+
+// Paiement pas (encore) réussi : coordonnées recopiées dans le coffre puis retirées du lead
+async function lockLeadContacts(db, leadId, lead) {
+  try {
+    const leadRef = db.collection("marketplace_leads").doc(leadId);
+    const inLead = pickLeadContacts(lead);
+    await saveLeadContactsToVault(db, leadId, lead, inLead);
+    const updates = { contactsLocked: true };
+    for (const key of LEAD_CONTACT_FIELDS) {
+      if (lead && Object.prototype.hasOwnProperty.call(lead, key)) {
+        updates[key] = admin.firestore.FieldValue.delete();
+      }
+    }
+    await leadRef.update(updates);
+  } catch (err) {
+    console.error(`Coordonnées du lead ${leadId} non verrouillées :`, err.message);
+  }
+}
+
+// Paiement réussi (ou lead gratuit) : coordonnées recopiées du coffre dans le lead
+async function unlockLeadContacts(db, leadId, lead) {
+  try {
+    const leadRef = db.collection("marketplace_leads").doc(leadId);
+    const inLead = pickLeadContacts(lead);
+    const vaultSnap = await db.collection("lead_contacts").doc(leadId).get();
+    const inVault = vaultSnap.exists ? pickLeadContacts(vaultSnap.data()) : {};
+    // Lead de l'ancienne version (coordonnées dans le lead) : copie de sécurité dans le coffre
+    if (!vaultSnap.exists) await saveLeadContactsToVault(db, leadId, lead, inLead);
+    await leadRef.update({ ...inVault, ...inLead, contactsLocked: false });
+  } catch (err) {
+    console.error(`Coordonnées du lead ${leadId} non débloquées :`, err.message);
+  }
+}
+
+// ========================================
 // FUNCTION 5b : Envoi d'une demande (lead) par le serveur — nouvelle version de l'app.
 // Les limites sont vérifiées AVANT la création : un lead refusé n'existe jamais.
 // Codes d'erreur pour l'app : account_not_verified, lead_daily_limit, own_service,
@@ -1419,15 +1485,41 @@ exports.submitLead = functions.https.onCall(async (data, context) => {
   const email = typeof customerEmail === "string" && EMAIL_REGEX.test(customerEmail.trim()) ? customerEmail.trim() : "";
   const canRateAfter = new Date(Date.now() + 10 * DAY_MS);
 
-  await leadRef.set({
+  // Version du 22.12.2026 : coordonnées écrites seulement dans le coffre (lead_contacts) ;
+  // processLeadPayment les recopie dans le lead quand le paiement a réussi.
+  // Le coffre et le lead sont écrits ensemble (le coffre existe avant le déclencheur).
+  // Ancienne écriture, conservée pour retour arrière :
+  // await leadRef.set({
+  //   serviceId: serviceSnap.id, providerId: service.providerId,
+  //   providerName: cleanText(service.businessName || "", 120) || null,
+  //   serviceCategory: service.category || null, customerId: uid,
+  //   customerName: cleanText(customerName || "", 80),
+  //   customerPhone: cleanText(customerPhone || "", 30),
+  //   customerEmail: email, message: cleanMultiline(message), status: "pending",
+  //   createdAt: admin.firestore.FieldValue.serverTimestamp(), canRateAfter,
+  //   hasBeenRated: false, reviewId: null, quotaReserved: true, chargeable: quota.charge,
+  //   source: "submitLead",
+  // });
+  const contacts = {
+    customerName: cleanText(customerName || "", 80),
+    customerPhone: cleanText(customerPhone || "", 30),
+    customerEmail: email,
+  };
+  const batch = db.batch();
+  batch.set(db.collection("lead_contacts").doc(leadRef.id), {
+    leadId: leadRef.id,
+    customerId: uid,
+    providerId: service.providerId,
+    ...contacts,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  batch.set(leadRef, {
     serviceId: serviceSnap.id,
     providerId: service.providerId,
     providerName: cleanText(service.businessName || "", 120) || null,
     serviceCategory: service.category || null,
     customerId: uid,
-    customerName: cleanText(customerName || "", 80),
-    customerPhone: cleanText(customerPhone || "", 30),
-    customerEmail: email,
     message: cleanMultiline(message),
     status: "pending",
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1438,7 +1530,10 @@ exports.submitLead = functions.https.onCall(async (data, context) => {
     quotaReserved: true,
     chargeable: quota.charge,
     source: "submitLead",
+    // Coordonnées cachées tant que le paiement n'a pas réussi
+    contactsLocked: true,
   });
+  await batch.commit();
 
   return { success: true, leadId: leadRef.id, free: !quota.charge };
 });
@@ -1482,6 +1577,8 @@ exports.processLeadPayment = functions.firestore
       if (!providerDoc.exists) {
         console.warn(`Compte pro introuvable pour le lead ${leadId}`);
         await lockRef.update({ status: "skipped", reason: "no_pro_account" });
+        // Pas de paiement : coordonnées cachées (22.12.2026)
+        await lockLeadContacts(db, leadId, leadData);
         return null;
       }
 
@@ -1551,6 +1648,8 @@ exports.processLeadPayment = functions.firestore
             lockRef.update({ status: "blocked", reason: blockReason }),
           ]);
           console.log(`Lead ${leadId} bloqué : ${blockReason}`);
+          // Coordonnées gardées dans le coffre et retirées du lead (22.12.2026)
+          await lockLeadContacts(db, leadId, { ...leadData, providerId: null, blockedProviderId: providerId });
           await notifyLeadBlocked(db, leadData.customerId, blockReason);
           return null;
         }
@@ -1570,6 +1669,8 @@ exports.processLeadPayment = functions.firestore
             lockRef.update({ status: "free_duplicate" }),
           ]);
           console.log(`Lead ${leadId} transmis gratuitement (même client < ${LEAD_FREE_REPEAT_DAYS} jours)`);
+          // Lead gratuit : coordonnées visibles par le prestataire (22.12.2026)
+          await unlockLeadContacts(db, leadId, leadData);
           return null;
         }
       } else {
@@ -1603,6 +1704,7 @@ exports.processLeadPayment = functions.firestore
           }),
           lockRef.update({ status: "failed", reason: failureReason }),
         ]);
+        await lockLeadContacts(db, leadId, leadData); // 22.12.2026
         return null;
       }
 
@@ -1612,6 +1714,8 @@ exports.processLeadPayment = functions.firestore
           invoiceId: invoiceRef.id,
         });
         await lockRef.update({ status: "pending_token", amount });
+        // Pas de carte : coordonnées cachées jusqu'au paiement (nouvel essai après mise à jour de la carte)
+        await lockLeadContacts(db, leadId, leadData);
 
         if (providerData.email || leadData.providerEmail) {
           try {
@@ -1645,6 +1749,7 @@ exports.processLeadPayment = functions.firestore
           invoiceId: invoiceRef.id,
         });
         await lockRef.update({ status: "failed", reason: "missing_tranzila_key" });
+        await lockLeadContacts(db, leadId, leadData); // 22.12.2026
         return null;
       }
 
@@ -1682,6 +1787,7 @@ exports.processLeadPayment = functions.firestore
             invoiceId: invoiceRef.id,
           });
           await lockRef.update({ status: "failed", reason: "tranzila_request_error" });
+          await lockLeadContacts(db, leadId, leadData); // 22.12.2026
           return null;
         }
       }
@@ -1694,6 +1800,7 @@ exports.processLeadPayment = functions.firestore
           invoiceId: invoiceRef.id,
         });
         await lockRef.update({ status: "failed", reason: `tranzila_${responseCode}` });
+        await lockLeadContacts(db, leadId, leadData); // 22.12.2026
         return null;
       }
 
@@ -1716,6 +1823,8 @@ exports.processLeadPayment = functions.firestore
           amountCharged: amount,
         }),
       ]);
+      // Paiement réussi : coordonnées visibles par le prestataire (22.12.2026)
+      await unlockLeadContacts(db, leadId, leadData);
 
       return null;
     } catch (error) {
@@ -3547,6 +3656,138 @@ exports.submitProApplication = functions.https.onCall(async (data, context) => {
 // ========================================
 // FUNCTION : Ajouter ou remplacer la carte d'un pro (obligatoire avant tout nouveau service)
 // ========================================
+// ========================================
+// NOUVEL ESSAI DE DÉBIT DES LEADS APRÈS MISE À JOUR DE LA CARTE (décision du 22.12.2026)
+// - un seul nouvel essai par lead, jamais deux débits : le verrou lead_charges passe de
+//   failed / pending_token à "retrying" dans une transaction AVANT l'appel à Tranzila ;
+//   s'il reste en "retrying" (coupure), rien n'est relancé automatiquement ;
+// - seulement les leads avec verrou (les anciens leads de test, sans verrou, ne sont jamais
+//   repris) et sans erreur de configuration du service ;
+// - montant = celui de la facture d'origine (invoices/lead_{id}), jamais recalculé ;
+// - au plus 20 leads par mise à jour de carte.
+// ========================================
+const MAX_LEAD_RETRIES_PER_CARD_UPDATE = 20;
+const LEAD_CONFIG_FAILURE_REASONS = ["missing_service_id", "service_not_found", "service_provider_mismatch", "unknown_category"];
+
+// Débit d'un montant avec un token Tranzila (mêmes paramètres que processLeadPayment)
+async function chargeLeadWithToken(token, amount) {
+  const tranzilaPrivateKey = process.env.TRANZILA_PRIVATE_KEY;
+  if (!tranzilaPrivateKey) return { ok: false, reason: "missing_tranzila_key" };
+  if (process.env.TRANZILA_TEST_MODE === "true") {
+    console.log("⚠️ TRANZILA_TEST_MODE actif — nouvel essai de débit de lead simulé");
+    return { ok: true, confirmation: "TEST-LEAD-RETRY-" + Date.now() };
+  }
+  const params = new URLSearchParams({
+    supplier: "cupidog",
+    TranzilaTK: "cupidogtok",
+    apikey: tranzilaPrivateKey,
+    sum: String(amount),
+    currency: "1",
+    token,
+    cred_type: "1",
+    tranmode: "V",
+    response_return_format: "json",
+  });
+  try {
+    const response = await axios.post(
+      "https://secure5.tranzila.com/cgi-bin/tranzila71u.cgi",
+      params.toString(),
+      { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+    );
+    const result = typeof response.data === "string"
+      ? Object.fromEntries(new URLSearchParams(response.data))
+      : response.data;
+    const code = result.Response || result.response;
+    if (code !== "000") return { ok: false, reason: `tranzila_${code}` };
+    return { ok: true, confirmation: result.ConfirmationCode || result.Confirmationcode || "" };
+  } catch (err) {
+    console.error("Tranzila, nouvel essai de lead :", err.message);
+    return { ok: false, reason: "tranzila_request_error" };
+  }
+}
+
+async function retryPendingLeadCharges(db, providerId, token) {
+  const summary = { retried: 0, paid: 0, failed: 0 };
+  const snap = await db.collection("marketplace_leads")
+    .where("providerId", "==", providerId)
+    .where("paymentStatus", "in", ["failed", "pending_token"])
+    .limit(100)
+    .get();
+  const failures = [];
+
+  for (const leadDoc of snap.docs) {
+    if (summary.retried >= MAX_LEAD_RETRIES_PER_CARD_UPDATE) break;
+    const leadId = leadDoc.id;
+    const lockRef = db.collection("lead_charges").doc(leadId);
+    const invoiceRef = db.collection("invoices").doc(`lead_${leadId}`);
+
+    // Réservation du nouvel essai : une seule fois par lead
+    const claim = await db.runTransaction(async (tx) => {
+      const [lockSnap, invoiceSnap] = await Promise.all([tx.get(lockRef), tx.get(invoiceRef)]);
+      if (!lockSnap.exists) return null; // ancien lead, jamais repris
+      const lock = lockSnap.data() || {};
+      if (!["failed", "pending_token"].includes(lock.status) || lock.retriedAt) return null;
+      if (LEAD_CONFIG_FAILURE_REASONS.includes(lock.reason)) return null;
+      if (lock.providerId && lock.providerId !== providerId) return null;
+      if (!invoiceSnap.exists) return null;
+      const amount = Number(invoiceSnap.data().amount);
+      if (!(amount > 0)) return null;
+      tx.update(lockRef, {
+        status: "retrying",
+        previousStatus: lock.status,
+        retriedAt: admin.firestore.FieldValue.serverTimestamp(),
+        retryAmount: amount,
+      });
+      return { amount };
+    });
+    if (!claim) continue;
+    summary.retried++;
+
+    const result = await chargeLeadWithToken(token, claim.amount);
+    const leadRef = db.collection("marketplace_leads").doc(leadId);
+    if (result.ok) {
+      await Promise.all([
+        lockRef.update({ status: "paid", amount: claim.amount, paidAt: admin.firestore.FieldValue.serverTimestamp() }),
+        invoiceRef.update({
+          status: "paid",
+          paidAt: admin.firestore.FieldValue.serverTimestamp(),
+          tranzilaConfirmation: result.confirmation,
+          paidOnRetry: true,
+        }),
+        leadRef.update({
+          paymentStatus: "paid",
+          invoiceId: invoiceRef.id,
+          paidAt: admin.firestore.FieldValue.serverTimestamp(),
+          amountCharged: claim.amount,
+          retriedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }),
+      ]);
+      await unlockLeadContacts(db, leadId, leadDoc.data() || {});
+      summary.paid++;
+    } else {
+      await Promise.all([
+        lockRef.update({ status: "retry_failed", reason: result.reason }),
+        invoiceRef.update({ status: "failed", failureReason: result.reason, failedOnRetry: true }),
+        leadRef.update({
+          paymentStatus: "retry_failed",
+          retriedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }),
+      ]);
+      summary.failed++;
+      failures.push(`${leadId.slice(0, 6)}… : ${claim.amount} ₪ (${result.reason})`);
+    }
+  }
+
+  if (failures.length) {
+    await sendAdminAlert("⚠️ Leads : nouvel essai de débit refusé", [
+      `Prestataire ${providerId.slice(0, 6)}… : la carte vient d'être mise à jour, mais ${failures.length} débit(s) ont échoué.`,
+      ...failures,
+      "Aucun autre essai automatique ne sera fait pour ces leads.",
+    ]);
+  }
+  return summary;
+}
+
 exports.updateProCard = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Authentication required");
@@ -3568,7 +3809,16 @@ exports.updateProCard = functions.https.onCall(async (data, context) => {
     cardLastFourDigits: card.ccno.slice(-4),
     tokenRegisteredAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  return { success: true, cardLastFourDigits: card.ccno.slice(-4) };
+  // Ancien retour : return { success: true, cardLastFourDigits: card.ccno.slice(-4) };
+  // Depuis le 22.12.2026 : un seul nouvel essai de débit des leads en attente de paiement.
+  // Une erreur ici n'annule jamais l'enregistrement de la carte.
+  let leadRetry = { retried: 0, paid: 0, failed: 0 };
+  try {
+    leadRetry = await retryPendingLeadCharges(db, uid, token);
+  } catch (err) {
+    console.error("Nouvel essai des leads après mise à jour de la carte :", err.message);
+  }
+  return { success: true, cardLastFourDigits: card.ccno.slice(-4), leadRetry };
 });
 
 // ========================================

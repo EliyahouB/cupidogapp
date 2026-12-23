@@ -323,9 +323,11 @@ service cloud.firestore {
 				&& request.resource.data.createdAt == request.time
 				&& request.resource.data.get('hasBeenRated', false) == false
 				&& request.resource.data.get('reviewId', null) == null
+				// contactsLocked et retriedAt ajoutés le 22.12.2026 (écrits par le serveur uniquement)
 				&& !request.resource.data.keys().hasAny(['paymentStatus', 'amountCharged', 'invoiceId', 'paidAt',
 						'quotaReserved', 'chargeable', 'source', 'freeReason',
-						'blockedReason', 'blockedAt', 'blockedProviderId'])
+						'blockedReason', 'blockedAt', 'blockedProviderId',
+						'contactsLocked', 'retriedAt'])
 				&& get(/databases/$(database)/documents/marketplace_services/$(request.resource.data.serviceId)).data.providerId
 						== request.resource.data.providerId;
 
@@ -339,7 +341,15 @@ service cloud.firestore {
 			);
 			allow delete: if false;
 		}
-    
+
+		// Coffre des coordonnées des clients (22.12.2026) : écrit par le serveur uniquement,
+		// lisible par le client et l'admin, JAMAIS par le prestataire (le serveur recopie les
+		// coordonnées dans le lead quand le paiement a réussi).
+		match /lead_contacts/{leadId} {
+			allow read: if isSignedIn() && (isAdmin() || resource.data.customerId == request.auth.uid);
+			allow write: if false;
+		}
+
 		// ============================================
 		// MARKETPLACE - PRODUCTS
 		// ============================================

@@ -235,6 +235,20 @@ cases.push(
   tc("Vendeur: passe lui-même de pending à approved", "DENY", "update", "professional_accounts/" + U, au(U), { ...sellerPro, status: "approved" }, sellerPro),
 );
 
+// ===== Cas ajoutés le 22.12.2026 : coffre des coordonnées des leads (lead_contacts) =====
+const vault = { leadId: "L1", customerId: U, providerId: "P1", customerName: "X", customerPhone: "+972500000000", customerEmail: "x@x.com" };
+cases.push(
+  tc("Coffre: le client lit ses coordonnées", "ALLOW", "get", "lead_contacts/L1", au(U), null, vault),
+  tc("Coffre: l'admin lit les coordonnées", "ALLOW", "get", "lead_contacts/L1", au(ADMIN), null, vault),
+  tc("Coffre: le prestataire ne lit pas les coordonnées", "DENY", "get", "lead_contacts/L1", au("P1"), null, vault),
+  tc("Coffre: un autre utilisateur ne lit pas les coordonnées", "DENY", "get", "lead_contacts/L1", au(OTHER), null, vault),
+  tc("Coffre: l'app n'écrit pas dans le coffre", "DENY", "create", "lead_contacts/L9", au(U), { ...vault, leadId: "L9" }),
+  tc("Coffre: le client ne modifie pas le coffre", "DENY", "update", "lead_contacts/L1", au(U), { ...vault, customerPhone: "+972500000001" }, vault),
+  tc("8A lead: ancienne app crée un lead « débloqué » (contactsLocked)", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, contactsLocked: false }, null, { mocks: svcMock(), time: NOW }),
+  tc("8A lead: ancienne app crée un lead « déjà repris » (retriedAt)", "DENY", "create", "marketplace_leads/L9", au(U), { ...newLead, retriedAt: NOW }, null, { mocks: svcMock(), time: NOW }),
+  tc("8B lead: le prestataire se recopie les coordonnées", "DENY", "update", "marketplace_leads/L1", au("P1"), { ...storedLead, customerPhone: "+972500000000", contactsLocked: false }, storedLead),
+);
+
 // ===== Cas ajoutés le 21.12.2026 : langue enregistrée dans le profil =====
 cases.push(
   tc("Profil: le propriétaire enregistre sa langue (locale)", "ALLOW", "update", "profiles/" + U, au(U), { ...base, locale: "he" }, base),
