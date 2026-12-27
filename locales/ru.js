@@ -1424,4 +1424,17 @@ export default {
   myl_reason_daily_limit: "Достигнут дневной лимит заявок. Попробуйте снова завтра.",
   myl_reason_unverified: "Ваш адрес эл. почты не был подтверждён на момент отправки.",
   myl_reason_other: "Не удалось передать эту заявку специалисту.",
+
+  // Étape E : notation 10 jours après la demande (27.12.2026)
+  rate_possible_in_one: "Оценить можно через %{count} день",
+  rate_possible_in_few: "Оценить можно через %{count} дня",
+  rate_possible_in_many: "Оценить можно через %{count} дней",
+  rs_not_yet_title: "Пока недоступно",
+  rs_rate_from_date: "Вы сможете оценить специалиста с %{date}.",
+  rs_blocked_lead: "Эта заявка не была передана специалисту, поэтому её нельзя оценить.",
+
+  // Avis modifiable 7 jours, puis définitif (27.12.2026)
+  rs_editable_until: "Можно изменить до %{date}",
+  rs_rating_final: "Окончательная оценка",
+  rs_rating_final_desc: "Оценку можно изменить в течение 7 дней после отправки. Этот срок истёк.",
 };

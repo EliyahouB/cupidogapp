@@ -15,6 +15,7 @@ import ScreenLayout from "../../../components/ScreenLayout";
 import { auth, db } from "../../../config/firebase";
 import { collection, query, where, getDocs, doc, updateDoc, deleteDoc } from "firebase/firestore";
 import i18n from "../../../utils/i18n";
+import { sellerPayout } from "../../../utils/pricing"; // 27.12.2026 : commission 15 %
 
 export default function MesProduits({ navigation }) {
   const [products, setProducts] = useState([]);
@@ -99,7 +100,10 @@ export default function MesProduits({ navigation }) {
 
   const activeProducts = products.filter(p => p.status === "active");
   const totalSales = products.reduce((sum, p) => sum + (p.sold || 0), 0);
-  const totalRevenue = products.reduce((sum, p) => sum + (p.price * (p.sold || 0) * 0.8), 0);
+  // Ancien (avant le 27.12.2026, commission 20 %) :
+  // const totalRevenue = products.reduce((sum, p) => sum + (p.price * (p.sold || 0) * 0.8), 0);
+  // Calculé à partir du prix (le champ sellerPayout des anciens produits peut encore être à 80 %)
+  const totalRevenue = products.reduce((sum, p) => sum + (sellerPayout(p.price) * (p.sold || 0)), 0);
 
   return (
     <ScreenLayout title={i18n.t("my_products")} navigation={navigation} showBack>
@@ -179,7 +183,8 @@ export default function MesProduits({ navigation }) {
                         <View style={styles.detailRow}>
                           <MaterialCommunityIcons name="cash" size={16} color="#E91E63" />
                           <Text style={styles.detailText}>₪{product.price}</Text>
-                          <Text style={styles.detailSubtext}>({i18n.t("you_receive")} ₪{(product.price * 0.8).toFixed(0)})</Text>
+                          {/* Ancien (avant le 27.12.2026) : ({i18n.t("you_receive")} ₪{(product.price * 0.8).toFixed(0)}) */}
+                          <Text style={styles.detailSubtext}>({i18n.t("you_receive")} ₪{sellerPayout(product.price).toFixed(0)})</Text>
                         </View>
 
                         <View style={styles.detailRow}>

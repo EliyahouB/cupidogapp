@@ -1475,4 +1475,16 @@ export default {
   myl_reason_daily_limit: "Daily request limit reached. You can try again tomorrow.",
   myl_reason_unverified: "Your email address was not verified when the request was sent.",
   myl_reason_other: "This request could not be sent to the provider.",
+
+  // Étape E : notation 10 jours après la demande (27.12.2026)
+  rate_possible_in_one: "Rating possible in %{count} day",
+  rate_possible_in_other: "Rating possible in %{count} days",
+  rs_not_yet_title: "Not available yet",
+  rs_rate_from_date: "You can rate this provider from %{date}.",
+  rs_blocked_lead: "This request was not sent to the provider, so it cannot be rated.",
+
+  // Avis modifiable 7 jours, puis définitif (27.12.2026)
+  rs_editable_until: "Can be changed until %{date}",
+  rs_rating_final: "Final rating",
+  rs_rating_final_desc: "A rating can be changed for 7 days after it is sent. This period has ended.",
 };

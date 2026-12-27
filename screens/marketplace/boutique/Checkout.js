@@ -17,6 +17,7 @@ import { useCart } from "../../../contexts/CartContext";
 import { auth } from "../../../config/firebase";
 import { createOrder } from "../../../utils/marketplace";
 import i18n from "../../../utils/i18n";
+import { marketplaceCommission, sellerPayout } from "../../../utils/pricing"; // 27.12.2026 : commission 15 %
 
 export default function Checkout({ navigation }) {
   const { cartItems, getTotal, clearCart } = useCart();
@@ -75,8 +76,12 @@ export default function Checkout({ navigation }) {
         productName: item.name,
         price: item.price,
         quantity: item.quantity,
-        commission: item.price * 0.2,
-        sellerPayout: item.price * 0.8,
+        // Ancien (avant le 27.12.2026, commission 20 %) :
+        // commission: item.price * 0.2,
+        // sellerPayout: item.price * 0.8,
+        // Valeurs indicatives : le serveur recalcule les articles au paiement
+        commission: marketplaceCommission(item.price),
+        sellerPayout: sellerPayout(item.price),
       }));
 
       const result = await createOrder({
@@ -87,7 +92,8 @@ export default function Checkout({ navigation }) {
         shippingAddress,
         items,
         subtotal: getTotal(),
-        totalCommission: getTotal() * 0.2,
+        // Ancien (avant le 27.12.2026) : totalCommission: getTotal() * 0.2,
+        totalCommission: marketplaceCommission(getTotal()),
         total: getTotal(),
         paymentMethod: "credit_card",
         status: "pending_payment",

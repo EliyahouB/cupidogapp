@@ -1,5 +1,6 @@
 import { db } from "../config/firebase";
 import { collection, addDoc, query, where, getDocs, doc, getDoc } from "firebase/firestore";
+import { MARKETPLACE_COMMISSION_RATE, SELLER_PAYOUT_PERCENT } from "./pricing"; // 27.12.2026 : commission 15 %
 
 // GÉNÉRER FACTURE CLIENT (appelée depuis Checkout.js)
 export const generateCustomerInvoice = async (orderData) => {
@@ -202,11 +203,14 @@ export const generateMonthlyCommissionInvoice = async (sellerId, month, year) =>
       sales: salesData,
       totalOrders: salesData.length,
       totalSales: totalSales,
-      totalCommission: totalCommission, // 20% pour CupiDog
-      totalPayout: totalPayout, // 80% pour vendeur
-      
-      commissionRate: 0.20,
-      payoutRate: 0.80,
+      totalCommission: totalCommission, // commission CupiDog (15 % depuis le 21.12.2026)
+      totalPayout: totalPayout, // part du vendeur (85 %)
+
+      // Ancien (avant le 27.12.2026) :
+      // commissionRate: 0.20,
+      // payoutRate: 0.80,
+      commissionRate: MARKETPLACE_COMMISSION_RATE,
+      payoutRate: SELLER_PAYOUT_PERCENT / 100,
       
       tva: totalCommission * 0.17, // TVA sur commission
       

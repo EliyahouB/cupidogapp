@@ -20,6 +20,7 @@ import { storage, db } from "../../../config/firebase";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import ScreenLayout from "../../../components/ScreenLayout";
 import i18n from "../../../utils/i18n";
+import { sellerPayout } from "../../../utils/pricing"; // 27.12.2026 : commission 15 %
 
 export default function EditProduct({ route, navigation }) {
   const { productId } = route.params;
@@ -247,8 +248,12 @@ export default function EditProduct({ route, navigation }) {
             </View>
             {formData.price && !isNaN(formData.price) && parseFloat(formData.price) > 0 && (
               <View style={styles.calculationBox}>
+                {/* Ancien (avant le 27.12.2026, commission 20 %) :
                 <Text style={styles.calculationText}>
                   💰 {i18n.t("you_will_receive")}: {(parseFloat(formData.price) * 0.8).toFixed(0)}₪
+                </Text> */}
+                <Text style={styles.calculationText}>
+                  💰 {i18n.t("cp_you_will_receive_amount", { amount: sellerPayout(parseFloat(formData.price)) })}
                 </Text>
               </View>
             )}

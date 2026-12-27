@@ -97,7 +97,10 @@ cases.push(
   tc("I6 avis: lead d'un autre client", "DENY", "create", "marketplace_reviews/r1", au(U), review, null, { mocks: [leadMock({ ...lead, customerId: OTHER })], time: NOW }),
   tc("I6 avis: avant 10 jours", "DENY", "create", "marketplace_reviews/r1", au(U), review, null, { mocks: [leadMock(lead)], time: "2026-11-05T00:00:00Z" }),
   tc("I6 avis: mauvais service", "DENY", "create", "marketplace_reviews/r1", au(U), { ...review, serviceId: "S2" }, null, { mocks: [leadMock(lead)], time: NOW }),
-  tc("I6 avis: modifier sa note", "ALLOW", "update", "marketplace_reviews/r1", au(U), { ...review, rating: 2, updatedAt: "2026-12-01" }, review),
+  // Ancien cas (avant le 27.12.2026, sans date : la modification n'avait pas de limite) :
+  // tc("I6 avis: modifier sa note", "ALLOW", "update", "marketplace_reviews/r1", au(U), { ...review, rating: 2, updatedAt: "2026-12-01" }, review),
+  // Même cas, avec une date d'avis complète et une modification 1 jour après (règle des 7 jours)
+  tc("I6 avis: modifier sa note", "ALLOW", "update", "marketplace_reviews/r1", au(U), { ...review, createdAt: "2026-11-30T00:00:00Z", rating: 2, updatedAt: "2026-12-01" }, { ...review, createdAt: "2026-11-30T00:00:00Z" }, { time: "2026-12-01T00:00:00Z" }),
   tc("I6 avis: modifier note + service", "DENY", "update", "marketplace_reviews/r1", au(U), { ...review, rating: 2, serviceId: "S2" }, review),
   tc("I6 avis: modifier l'avis d'un autre", "DENY", "update", "marketplace_reviews/r1", au(OTHER), { ...review, rating: 1 }, review),
   tc("I6 avis: lecture connecté", "ALLOW", "get", "marketplace_reviews/r1", au(OTHER), null, review),
@@ -254,6 +257,14 @@ cases.push(
   tc("Profil: le propriétaire enregistre sa langue (locale)", "ALLOW", "update", "profiles/" + U, au(U), { ...base, locale: "he" }, base),
   tc("Profil: le propriétaire change sa langue", "ALLOW", "update", "profiles/" + U, au(U), { ...base, locale: "ru" }, { ...base, locale: "he" }),
   tc("Profil: un autre utilisateur change la langue", "DENY", "update", "profiles/" + U, au(OTHER), { ...base, locale: "ru" }, { ...base, locale: "he" }),
+);
+
+// ===== Cas ajoutés le 27.12.2026 : avis modifiable 7 jours, puis définitif =====
+const storedReview = { ...review, createdAt: "2026-12-10T12:00:00Z", updatedAt: "2026-12-10T12:00:00Z" };
+cases.push(
+  tc("Avis 7 j: modification 2 jours après", "ALLOW", "update", "marketplace_reviews/r1", au(U), { ...storedReview, rating: 2, updatedAt: "2026-12-12T12:00:00Z" }, storedReview, { time: "2026-12-12T12:00:00Z" }),
+  tc("Avis 7 j: modification 8 jours après", "DENY", "update", "marketplace_reviews/r1", au(U), { ...storedReview, rating: 2, updatedAt: "2026-12-18T12:00:00Z" }, storedReview, { time: "2026-12-18T12:00:00Z" }),
+  tc("Avis 7 j: repousser la date de l'avis", "DENY", "update", "marketplace_reviews/r1", au(U), { ...storedReview, rating: 2, createdAt: "2026-12-18T12:00:00Z" }, storedReview, { time: "2026-12-18T12:00:00Z" }),
 );
 (async () => {
   const cfg = require(require("os").homedir() + "/.config/configstore/firebase-tools.json");

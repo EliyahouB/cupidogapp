@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from "react";
+// Ancien (avant le 27.12.2026) : import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import {
   View,
   Text,
@@ -12,18 +14,36 @@ import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import ScreenLayout from "../../../components/ScreenLayout";
 import { auth } from "../../../config/firebase";
-import { getLeadsByCustomer } from "../../../utils/marketplace";
+// Ancien (avant le 27.12.2026) : import { getLeadsByCustomer } from "../../../utils/marketplace";
+import { getLeadsByCustomer, getReviewByLead } from "../../../utils/marketplace";
 import i18n from "../../../utils/i18n";
+// Ajout du 27.12.2026 (étape E) : délai de notation calculé comme la règle Firestore
+import {
+  canRateLead,
+  daysUntilRating,
+  ratingCountdownText,
+  canEditReview, // 27.12.2026 : avis modifiable 7 jours
+  getReviewEditDeadline,
+} from "../../../utils/leadRating";
 
 export default function MyLeads({ navigation }) {
   const user = auth.currentUser;
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // 27.12.2026 : avis déjà donnés, par lead (pour la règle des 7 jours)
+  const [reviewsByLead, setReviewsByLead] = useState({});
 
-  useEffect(() => {
-    loadLeads();
-  }, []);
+  // Ancien (avant le 27.12.2026) : chargement une seule fois, à l'ouverture de l'écran
+  // useEffect(() => {
+  //   loadLeads();
+  // }, []);
+  // Nouveau : rechargement à chaque retour sur l'écran (par exemple après la notation), comme MesLeads
+  useFocusEffect(
+    useCallback(() => {
+      loadLeads();
+    }, [])
+  );
 
   const getLocale = () => {
     if (i18n.locale === "he") return "he-IL";
@@ -37,6 +57,12 @@ export default function MyLeads({ navigation }) {
     try {
       const data = await getLeadsByCustomer(user.uid);
       setLeads(data);
+      // 27.12.2026 : charger l'avis de chaque lead déjà noté (date de création de l'avis)
+      const ratedLeads = data.filter((l) => l.hasBeenRated);
+      const entries = await Promise.all(
+        ratedLeads.map(async (l) => [l.id, await getReviewByLead(l.id)])
+      );
+      setReviewsByLead(Object.fromEntries(entries));
     } catch (error) {
       console.error("Erreur loadLeads:", error);
     } finally {
@@ -50,13 +76,16 @@ export default function MyLeads({ navigation }) {
     setRefreshing(false);
   };
 
-  const canRate = (lead) => {
-    if (!lead.canRateAfter) return false;
-    const canRateDate = lead.canRateAfter.toDate
-      ? lead.canRateAfter.toDate()
-      : new Date(lead.canRateAfter);
-    return new Date() >= canRateDate;
-  };
+  // Ancienne version (avant le 27.12.2026), basée sur canRateAfter :
+  // const canRate = (lead) => {
+  //   if (!lead.canRateAfter) return false;
+  //   const canRateDate = lead.canRateAfter.toDate
+  //     ? lead.canRateAfter.toDate()
+  //     : new Date(lead.canRateAfter);
+  //   return new Date() >= canRateDate;
+  // };
+  // Nouvelle version : createdAt + 10 jours (comme la règle), jamais sur un lead bloqué
+  const canRate = (lead) => canRateLead(lead);
 
   const formatDate = (timestamp) => {
     if (!timestamp) return "";
@@ -68,17 +97,19 @@ export default function MyLeads({ navigation }) {
     });
   };
 
-  const daysUntilCanRate = (lead) => {
-    if (!lead.canRateAfter) return 0;
-    const canRateDate = lead.canRateAfter.toDate
-      ? lead.canRateAfter.toDate()
-      : new Date(lead.canRateAfter);
-    const now = new Date();
-    const diff = canRateDate - now;
-    const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
-    if (days < 0) return 0;
-    return days;
-  };
+  // Ancienne version (avant le 27.12.2026), basée sur canRateAfter :
+  // const daysUntilCanRate = (lead) => {
+  //   if (!lead.canRateAfter) return 0;
+  //   const canRateDate = lead.canRateAfter.toDate
+  //     ? lead.canRateAfter.toDate()
+  //     : new Date(lead.canRateAfter);
+  //   const now = new Date();
+  //   const diff = canRateDate - now;
+  //   const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
+  //   if (days < 0) return 0;
+  //   return days;
+  // };
+  const daysUntilCanRate = (lead) => daysUntilRating(lead);
 
   const getCategoryIcon = (category) => {
     if (category === "veterinaire") return "medical-bag";
@@ -89,6 +120,19 @@ export default function MyLeads({ navigation }) {
     if (category === "transport") return "car";
     if (category === "photographe") return "camera";
     return "store";
+  };
+
+  // Ajout du 27.12.2026 : date limite de modification de l'avis (création + 7 jours)
+  const formatEditDeadline = (review) => {
+    const deadline = getReviewEditDeadline(review);
+    if (!deadline) return "";
+    return deadline.toLocaleString(getLocale(), {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   };
 
   // Ajout du 23.12.2026 (étape D) : demande non transmise au prestataire (bloquée par le serveur)
@@ -147,6 +191,9 @@ export default function MyLeads({ navigation }) {
         <View style={styles.leadsList}>
           {leads.map((lead) => {
             const blocked = isBlockedLead(lead);
+            // 27.12.2026 : avis du lead (chargé avec la liste) ; modifiable 7 jours après sa création
+            const review = reviewsByLead[lead.id] || null;
+            const reviewEditable = !!lead.hasBeenRated && canEditReview(review);
             return (
             <View key={lead.id} style={styles.leadCard}>
 
@@ -187,7 +234,8 @@ export default function MyLeads({ navigation }) {
               )}
 
               {/* Ancien (23.12.2026) : {canRate(lead) && ( — sans exclure les demandes non transmises */}
-              {!blocked && canRate(lead) && (
+              {/* Ancien (27.12.2026, avant la règle des 7 jours) : {!blocked && canRate(lead) && ( */}
+              {!blocked && canRate(lead) && (!lead.hasBeenRated || reviewEditable) && (
                 <TouchableOpacity
                   style={styles.rateButton}
                   onPress={() => navigation.navigate("RateService", { lead: lead })}
@@ -211,12 +259,32 @@ export default function MyLeads({ navigation }) {
                 </TouchableOpacity>
               )}
 
+              {/* Ajout du 27.12.2026 : avis modifiable 7 jours, puis définitif */}
+              {!blocked && lead.hasBeenRated && reviewEditable && (
+                <Text style={styles.editableUntilText}>
+                  {i18n.t("rs_editable_until", { date: formatEditDeadline(review) })}
+                </Text>
+              )}
+              {!blocked && lead.hasBeenRated && !reviewEditable && (
+                <View style={styles.finalBox}>
+                  <MaterialCommunityIcons name="lock-outline" size={16} color="#6B7280" />
+                  <Text style={styles.waitingText}>
+                    {i18n.t("rs_rating_final")}
+                    {review && review.rating ? ` : ${review.rating}/5` : ""}
+                  </Text>
+                </View>
+              )}
+
               {/* Ancien (23.12.2026) : {!canRate(lead) && ( */}
               {!blocked && !canRate(lead) && (
                 <View style={styles.waitingBox}>
                   <MaterialCommunityIcons name="clock-outline" size={16} color="#6B7280" />
+                  {/* Ancien texte (avant le 27.12.2026), assemblé morceau par morceau :
                   <Text style={styles.waitingText}>
                     {i18n.t("can_rate_in")} {daysUntilCanRate(lead)} {daysUntilCanRate(lead) > 1 ? i18n.t("days") : i18n.t("day")}
+                  </Text> */}
+                  <Text style={styles.waitingText}>
+                    {ratingCountdownText(daysUntilCanRate(lead))}
                   </Text>
                 </View>
               )}
@@ -383,6 +451,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#6B7280",
     marginLeft: 8,
+  },
+  // ===== Ajouts du 27.12.2026 : avis modifiable 7 jours, puis définitif =====
+  editableUntilText: {
+    fontSize: 12,
+    color: "#6B7280",
+    textAlign: "center",
+    marginTop: 6,
+  },
+  finalBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F3F4F6",
+    paddingVertical: 12,
+    borderRadius: 10,
   },
   // ===== Ajouts du 23.12.2026 : demande non transmise =====
   notSentBadge: {

@@ -7,6 +7,7 @@ import { auth, db } from "../../../config/firebase";
 import { doc, getDoc, collection, query, where, getDocs } from "firebase/firestore";
 import { generateMonthlyLeadsInvoice, generateMonthlyCommissionInvoice } from "../../../utils/invoicing";
 import i18n from "../../../utils/i18n";
+import { invoiceCommissionPercent } from "../../../utils/pricing"; // 27.12.2026 : taux lu dans la facture
 
 export default function MesFactures({ navigation }) {
   const [invoices, setInvoices] = useState([]);
@@ -243,7 +244,8 @@ export default function MesFactures({ navigation }) {
                 {invoice.type === "commission_invoice" && (
                   <>
                     <View style={styles.row}>
-                      <Text style={styles.label}>{i18n.t("cupidog_commission")} (20%) :</Text>
+                      {/* Ancien (avant le 27.12.2026) : {i18n.t("cupidog_commission")} (20%) : */}
+                      <Text style={styles.label}>{i18n.t("cupidog_commission")} ({invoiceCommissionPercent(invoice)}%) :</Text>
                       <Text style={styles.commission}>-₪{invoice.totalCommission?.toFixed(0)}</Text>
                     </View>
                     <View style={styles.row}>

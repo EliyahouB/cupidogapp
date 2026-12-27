@@ -9,8 +9,10 @@ import {
   orderBy, 
   getDocs,
   getDoc,
-  serverTimestamp 
+  serverTimestamp
 } from "firebase/firestore";
+// 27.12.2026 : commission 15 % (renommé ici car createProduct a une variable locale « sellerPayout »)
+import { MARKETPLACE_COMMISSION_PERCENT, sellerPayout as sellerPayoutFor } from "./pricing";
 
 // ========================================
 // SERVICES
@@ -147,10 +149,13 @@ export const updateLeadStatus = async (leadId, status) => {
 
 export const createProduct = async (productData) => {
   try {
-    const sellerPayout = productData.price * 0.8;
+    // Ancien (avant le 27.12.2026, commission 20 %) :
+    // const sellerPayout = productData.price * 0.8;
+    // ... commission: 20,
+    const sellerPayout = sellerPayoutFor(productData.price);
     const docRef = await addDoc(collection(db, "marketplace_products"), {
       ...productData,
-      commission: 20,
+      commission: MARKETPLACE_COMMISSION_PERCENT,
       sellerPayout,
       sold: 0,
       createdAt: serverTimestamp(),

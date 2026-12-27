@@ -436,9 +436,17 @@ service cloud.firestore {
 				&& leadData(request.resource.data.leadId).serviceId == request.resource.data.serviceId
 				&& leadData(request.resource.data.leadId).providerId == request.resource.data.providerId
 				&& request.time > leadData(request.resource.data.leadId).createdAt + duration.value(10, 'd');
+			// Ancienne règle de modification (avant le 27.12.2026, avis modifiable sans limite) :
+			// allow update: if isSignedIn() && resource.data.customerId == request.auth.uid
+			// 	&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'updatedAt'])
+			// 	&& validRating(request.resource.data.rating);
+
+			// 27.12.2026 : avis modifiable pendant 7 jours après sa création, puis définitif.
+			// (createdAt ne peut pas être changé : seuls rating et updatedAt sont modifiables.)
 			allow update: if isSignedIn() && resource.data.customerId == request.auth.uid
 				&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'updatedAt'])
-				&& validRating(request.resource.data.rating);
+				&& validRating(request.resource.data.rating)
+				&& request.time < resource.data.createdAt + duration.value(7, 'd');
 			allow delete: if false;
 		}
     

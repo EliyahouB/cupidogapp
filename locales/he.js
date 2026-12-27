@@ -1499,4 +1499,17 @@ export default {
   myl_reason_daily_limit: "מגבלת הבקשות היומית הושגה. אפשר לנסות שוב מחר.",
   myl_reason_unverified: "כתובת המייל לא הייתה מאומתת בזמן השליחה.",
   myl_reason_other: "לא ניתן היה להעביר את הבקשה לנותן השירות.",
+
+  // Étape E : notation 10 jours après la demande (27.12.2026)
+  rate_possible_in_one: "אפשר לדרג בעוד יום אחד",
+  rate_possible_in_two: "אפשר לדרג בעוד יומיים",
+  rate_possible_in_other: "אפשר לדרג בעוד %{count} ימים",
+  rs_not_yet_title: "עדיין לא אפשרי",
+  rs_rate_from_date: "אפשר יהיה לדרג את נותן השירות החל מ-%{date}.",
+  rs_blocked_lead: "הבקשה לא הועברה לנותן השירות, ולכן אי אפשר לדרג אותה.",
+
+  // Avis modifiable 7 jours, puis définitif (27.12.2026)
+  rs_editable_until: "אפשר לשנות עד %{date}",
+  rs_rating_final: "דירוג סופי",
+  rs_rating_final_desc: "אפשר לשנות דירוג במשך 7 ימים לאחר שליחתו. התקופה הזו הסתיימה.",
 };

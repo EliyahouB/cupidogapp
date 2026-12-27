@@ -1474,4 +1474,16 @@ export default {
   myl_reason_daily_limit: "Limite de demandes atteinte pour aujourd'hui. Vous pourrez réessayer demain.",
   myl_reason_unverified: "Votre adresse e-mail n'était pas vérifiée au moment de l'envoi.",
   myl_reason_other: "Cette demande n'a pas pu être transmise au prestataire.",
+
+  // Étape E : notation 10 jours après la demande (27.12.2026)
+  rate_possible_in_one: "Notation possible dans %{count} jour",
+  rate_possible_in_other: "Notation possible dans %{count} jours",
+  rs_not_yet_title: "Pas encore possible",
+  rs_rate_from_date: "Vous pourrez noter ce prestataire à partir du %{date}.",
+  rs_blocked_lead: "Cette demande n'a pas été transmise au prestataire : elle ne peut pas être notée.",
+
+  // Avis modifiable 7 jours, puis définitif (27.12.2026)
+  rs_editable_until: "Modifiable jusqu'au %{date}",
+  rs_rating_final: "Note définitive",
+  rs_rating_final_desc: "Une note peut être modifiée pendant 7 jours après son envoi. Ce délai est passé.",
 };

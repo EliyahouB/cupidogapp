@@ -12,6 +12,14 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import ScreenLayout from "../../../components/ScreenLayout";
 import { createOrUpdateReview, getReviewByLead } from "../../../utils/marketplace";
 import i18n from "../../../utils/i18n";
+// Ajout du 27.12.2026 (étape E) : même vérification que la règle Firestore (createdAt + 10 jours)
+import {
+  canRateLead,
+  getRatingAllowedDate,
+  isLeadBlocked,
+  canEditReview, // 27.12.2026 : avis modifiable 7 jours
+  getReviewEditDeadline,
+} from "../../../utils/leadRating";
 
 export default function RateService({ route, navigation }) {
   const { lead } = route.params;
@@ -58,9 +66,58 @@ export default function RateService({ route, navigation }) {
     return date.toLocaleDateString(getLocale());
   };
 
+  // Ajout du 27.12.2026 (étape E) : date et heure à partir desquelles la notation est permise
+  const formatAllowedDate = () => {
+    const allowed = getRatingAllowedDate(lead);
+    if (!allowed) return "";
+    return allowed.toLocaleString(getLocale(), {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  // Ancienne version (27.12.2026, avant la règle des 7 jours) :
+  // // Un avis déjà enregistré peut toujours être modifié (la règle de mise à jour n'a pas de délai).
+  // const ratingAllowed = !!existingRating || canRateLead(lead);
+  // Nouvelle version : un avis existant est modifiable 7 jours après sa création, puis définitif.
+  // Sans avis : pas de notation sur une demande non transmise, ni avant createdAt + 10 jours.
+  const blocked = isLeadBlocked(lead);
+  const reviewEditable = !!existingRating && canEditReview(existingRating);
+  const reviewFinal = !!existingRating && !reviewEditable;
+  const ratingAllowed = existingRating ? reviewEditable : canRateLead(lead);
+
+  const formatEditDeadline = () => {
+    const deadline = getReviewEditDeadline(existingRating);
+    if (!deadline) return "";
+    return deadline.toLocaleString(getLocale(), {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
   const handleSubmit = async () => {
     if (rating === 0) {
       Alert.alert(i18n.t("error"), i18n.t("please_select_rating"));
+      return;
+    }
+
+    // Ajout du 27.12.2026 : nouvelle vérification au moment de l'envoi (l'écran a pu rester ouvert)
+    // 27.12.2026 : avis définitif (plus de 7 jours) — vérifié aussi au moment de l'envoi
+    if (reviewFinal) {
+      Alert.alert(i18n.t("rs_rating_final"), i18n.t("rs_rating_final_desc"));
+      return;
+    }
+    if (!ratingAllowed) {
+      Alert.alert(
+        i18n.t("rs_not_yet_title"),
+        blocked ? i18n.t("rs_blocked_lead") : i18n.t("rs_rate_from_date", { date: formatAllowedDate() })
+      );
       return;
     }
 
@@ -79,6 +136,15 @@ export default function RateService({ route, navigation }) {
           i18n.t("success"),
           result.updated ? i18n.t("rating_updated") : i18n.t("thank_you_for_rating"),
           [{ text: i18n.t("ok"), onPress: () => navigation.goBack() }]
+        );
+      } else if (existingRating && /permission/i.test(String(result.error || ""))) {
+        // Ajout du 27.12.2026 : la règle a refusé la modification (plus de 7 jours)
+        Alert.alert(i18n.t("rs_rating_final"), i18n.t("rs_rating_final_desc"));
+      } else if (!existingRating && /permission/i.test(String(result.error || ""))) {
+        // Ajout du 27.12.2026 : la règle a refusé la création de l'avis (délai de 10 jours)
+        Alert.alert(
+          i18n.t("rs_not_yet_title"),
+          i18n.t("rs_rate_from_date", { date: formatAllowedDate() })
         );
       } else {
         Alert.alert(i18n.t("error"), i18n.t("error_saving_rating"));
@@ -131,12 +197,54 @@ export default function RateService({ route, navigation }) {
           </LinearGradient>
         </View>
 
+        {/* Ajout du 27.12.2026 (étape E) : notation pas encore possible */}
+        {/* Ajout du 27.12.2026 : avis définitif (plus de 7 jours après sa création) */}
+        {reviewFinal && (
+          <>
+            <View style={styles.notYetBox}>
+              <MaterialCommunityIcons name="lock-outline" size={22} color="#92400E" />
+              <View style={styles.finalTextBox}>
+                <Text style={[styles.notYetText, styles.finalTitle]}>{i18n.t("rs_rating_final")}</Text>
+                <Text style={styles.notYetText}>{i18n.t("rs_rating_final_desc")}</Text>
+              </View>
+            </View>
+            <View style={[styles.existingInfo, styles.finalRatingInfo]}>
+              <MaterialCommunityIcons name="star" size={20} color="#FFD700" />
+              <Text style={styles.existingText}>{i18n.t("current_rating")} : {existingRating.rating}/5</Text>
+            </View>
+          </>
+        )}
+
+        {/* Ancien (27.12.2026) : {!ratingAllowed && ( — affichait aussi ce cadre pour un avis existant */}
+        {!ratingAllowed && !existingRating && (
+          <View style={styles.notYetBox}>
+            <MaterialCommunityIcons
+              name={blocked ? "close-circle-outline" : "clock-outline"}
+              size={22}
+              color={blocked ? "#B91C1C" : "#92400E"}
+            />
+            <Text style={[styles.notYetText, blocked && styles.notYetTextBlocked]}>
+              {blocked
+                ? i18n.t("rs_blocked_lead")
+                : i18n.t("rs_rate_from_date", { date: formatAllowedDate() })}
+            </Text>
+          </View>
+        )}
+
+        {ratingAllowed && (
+        <>
         <View style={styles.messageBox}>
           <Text style={styles.messageTitle}>
             {existingRating ? i18n.t("edit_your_rating") : i18n.t("how_was_your_experience")}
           </Text>
+          {/* Ancien (avant le 27.12.2026) :
           <Text style={styles.messageText}>
             {existingRating ? i18n.t("can_edit_anytime") : i18n.t("your_review_helps_others")}
+          </Text> */}
+          <Text style={styles.messageText}>
+            {existingRating
+              ? i18n.t("rs_editable_until", { date: formatEditDeadline() })
+              : i18n.t("your_review_helps_others")}
           </Text>
         </View>
 
@@ -190,6 +298,8 @@ export default function RateService({ route, navigation }) {
             )}
           </LinearGradient>
         </TouchableOpacity>
+        </>
+        )}
 
       </View>
     </ScreenLayout>
@@ -302,5 +412,36 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: "#FFF",
     marginLeft: 8,
+  },
+  // ===== Ajouts du 27.12.2026 : notation pas encore possible =====
+  notYetBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: 12,
+    padding: 14,
+    gap: 10,
+  },
+  notYetText: {
+    flex: 1,
+    fontSize: 14,
+    color: "#92400E",
+  },
+  notYetTextBlocked: {
+    color: "#B91C1C",
+  },
+  // ===== Ajouts du 27.12.2026 : avis définitif =====
+  finalTextBox: {
+    flex: 1,
+    gap: 4,
+  },
+  finalTitle: {
+    flex: 0,
+    fontWeight: "bold",
+  },
+  finalRatingInfo: {
+    marginTop: 16,
   },
 });

@@ -76,3 +76,15 @@ export function marketplaceCommission(price) {
 export function sellerPayout(price) {
   return roundMoney(Number(price || 0) - marketplaceCommission(price));
 }
+
+// Ajout du 27.12.2026 : pourcentage de commission d'une facture déjà émise.
+// Lu dans la facture (commissionRate, ex. 0.20 pour les anciennes) ; sinon le taux actuel.
+export function invoiceCommissionPercent(invoice) {
+  const rate = Number(invoice && invoice.commissionRate);
+  if (Number.isFinite(rate) && rate > 0 && rate < 1) return Math.round(rate * 100);
+  return MARKETPLACE_COMMISSION_PERCENT;
+}
+
+export function invoicePayoutPercent(invoice) {
+  return 100 - invoiceCommissionPercent(invoice);
+}

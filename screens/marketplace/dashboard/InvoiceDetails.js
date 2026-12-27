@@ -18,6 +18,7 @@ import ScreenLayout from "../../../components/ScreenLayout";
 import { db } from "../../../config/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import i18n from "../../../utils/i18n";
+import { invoiceCommissionPercent, invoicePayoutPercent } from "../../../utils/pricing"; // 27.12.2026 : taux lu dans la facture
 
 export default function InvoiceDetails({ route, navigation }) {
   const { invoiceId } = route.params;
@@ -115,12 +116,14 @@ export default function InvoiceDetails({ route, navigation }) {
                 <span class="info-value">₪${invoice.totalSales?.toFixed(0)}</span>
               </div>
               <div class="info-row">
-                <span class="info-label">${i18n.t("cupidog_commission")} (20%):</span>
+                <!-- Ancien (avant le 27.12.2026) : (20%) écrit en dur -->
+                <span class="info-label">${i18n.t("cupidog_commission")} (${invoiceCommissionPercent(invoice)}%):</span>
                 <span class="info-value" style="color: #DC2626;">-₪${invoice.totalCommission?.toFixed(0)}</span>
               </div>
               <div class="divider"></div>
               <div class="info-row">
-                <span class="info-label" style="font-weight: bold; font-size: 16px;">${i18n.t("you_receive")} (80%):</span>
+                <!-- Ancien (avant le 27.12.2026) : (80%) écrit en dur -->
+                <span class="info-label" style="font-weight: bold; font-size: 16px;">${i18n.t("you_receive")} (${invoicePayoutPercent(invoice)}%):</span>
                 <span class="info-value" style="color: #43A047; font-size: 18px;">₪${invoice.totalPayout?.toFixed(0)}</span>
               </div>
             </div>
@@ -373,9 +376,13 @@ export default function InvoiceDetails({ route, navigation }) {
                 <View style={styles.card}>
                   <InfoRow label={i18n.t("number_of_sales")} value={invoice.totalOrders} bold />
                   <InfoRow label={i18n.t("total_sales")} value={`₪${invoice.totalSales?.toFixed(0)}`} />
+                  {/* Ancien (avant le 27.12.2026) : libellés « (20%) » et « (80%) » écrits en dur
                   <InfoRow label={`${i18n.t("cupidog_commission")} (20%)`} value={`₪${invoice.totalCommission?.toFixed(0)}`} />
                   <View style={styles.divider} />
-                  <InfoRow label={`${i18n.t("you_receive")} (80%)`} value={`₪${invoice.totalPayout?.toFixed(0)}`} bold large green />
+                  <InfoRow label={`${i18n.t("you_receive")} (80%)`} value={`₪${invoice.totalPayout?.toFixed(0)}`} bold large green /> */}
+                  <InfoRow label={`${i18n.t("cupidog_commission")} (${invoiceCommissionPercent(invoice)}%)`} value={`₪${invoice.totalCommission?.toFixed(0)}`} />
+                  <View style={styles.divider} />
+                  <InfoRow label={`${i18n.t("you_receive")} (${invoicePayoutPercent(invoice)}%)`} value={`₪${invoice.totalPayout?.toFixed(0)}`} bold large green />
                 </View>
               </View>
 
