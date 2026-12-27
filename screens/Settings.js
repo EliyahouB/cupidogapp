@@ -13,19 +13,21 @@ import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import ScreenLayout from "../components/ScreenLayout";
-import { auth, db, storage } from "../config/firebase";
-import { deleteUser, signOut } from "firebase/auth";
-import { 
-  collection, 
-  query, 
-  where, 
-  getDocs, 
-  updateDoc, 
-  doc, 
-  deleteDoc,
-  writeBatch,
+// Anciens imports (avant le 28.12.2026), utilisés par l'ancienne suppression faite par l'app :
+// import { auth, db, storage } from "../config/firebase";
+// import { deleteUser, signOut } from "firebase/auth";
+// import { ..., deleteDoc, writeBatch } from "firebase/firestore";
+// import { ref, listAll, deleteObject } from "firebase/storage";
+import { auth, db } from "../config/firebase";
+import { signOut } from "firebase/auth";
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  updateDoc,
+  doc,
 } from "firebase/firestore";
-import { ref, listAll, deleteObject } from "firebase/storage";
 import { removeUserId } from "../utils/authStorage";
 import i18n from "../utils/i18n";
 
@@ -91,6 +93,14 @@ export default function Settings() {
     );
   };
 
+  // 28.12.2026 : la suppression passe par l'écran DeleteAccount (serveur deleteMyAccount).
+  const handleDeleteAccount = () => {
+    navigation.navigate("DeleteAccount");
+  };
+
+  /* ===== Ancien code (avant le 28.12.2026) : suppression faite par l'app elle-même =====
+     (incomplète : services, produits, leads, avis, factures, parrainage non traités ;
+      pas d'archive comptable ni de vérification des commandes en cours)
   const handleDeleteAccount = () => {
     Alert.alert(
       i18n.t("delete_account_title"),
@@ -229,6 +239,7 @@ export default function Settings() {
       }
     }
   };
+  ===== Fin de l'ancien code ===== */
 
   const handleSuspendAccount = () => {
     Alert.alert(

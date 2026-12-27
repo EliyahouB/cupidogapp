@@ -13,6 +13,7 @@ import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import i18n, { loadSavedLocale } from "./utils/i18n";
 import { registerForPushNotificationsAsync } from "./utils/Notifications";
 import { syncProfileLocale } from "./utils/syncLocale";
+import { isAccountDeletionInProgress } from "./utils/accountDeletionState"; // 28.12.2026
 import { NotificationBadgeProvider } from "./contexts/NotificationBadgeContext";
 
 // Auth screens
@@ -43,6 +44,7 @@ import DetailsChien from "./screens/DetailsChien";
 import ChiensParBut from "./screens/ChiensParBut";
 import ProfileMenu from "./components/ProfileMenu";
 import Settings from "./screens/Settings";
+import DeleteAccount from "./screens/DeleteAccount"; // 28.12.2026 : suppression du compte par le serveur
 import HelpCenter from "./screens/HelpCenter";
 import Support from "./screens/Support";
 import InviteFriends from "./screens/InviteFriends";
@@ -205,6 +207,10 @@ export default function App() {
               const shouldShowOnboarding = profile.onboardingCompleted === false;
               console.log("📄 Should show onboarding:", shouldShowOnboarding);
               setOnboardingCompleted(!shouldShowOnboarding);
+            } else if (isAccountDeletionInProgress()) {
+              // 28.12.2026 : profil supprimé par deleteMyAccount ; on attend la déconnexion,
+              // sans passer par l'onboarding (qui pourrait recréer un profil).
+              console.log("📄 Profil supprimé (suppression du compte en cours)");
             } else {
               console.log("📄 No profile yet - showing onboarding");
               setUserProfile(null);
@@ -299,6 +305,7 @@ export default function App() {
                   <Stack.Screen name="ChiensParBut" component={ChiensParBut} />
                   <Stack.Screen name="ProfileMenu" component={ProfileMenu} />
                   <Stack.Screen name="Settings" component={Settings} />
+                  <Stack.Screen name="DeleteAccount" component={DeleteAccount} />
                   <Stack.Screen name="HelpCenter" component={HelpCenter} />
                   <Stack.Screen name="Support" component={Support} />
                   <Stack.Screen name="InscriptionPro" component={InscriptionPro} />
@@ -360,6 +367,7 @@ export default function App() {
                   <Stack.Screen name="ChiensParBut" component={ChiensParBut} />
                   <Stack.Screen name="ProfileMenu" component={ProfileMenu} />
                   <Stack.Screen name="Settings" component={Settings} />
+                  <Stack.Screen name="DeleteAccount" component={DeleteAccount} />
                   <Stack.Screen name="HelpCenter" component={HelpCenter} />
                   <Stack.Screen name="Support" component={Support} />
                   <Stack.Screen name="InscriptionPro" component={InscriptionPro} />

@@ -2977,6 +2977,21 @@ async function deleteUserAccountData(uid, requestedBy) {
   });
 
   // 4. Leads : anonymisés (pièces liées aux factures du prestataire)
+  // Ancienne version (avant le 28.12.2026) : le coffre lead_contacts (créé le 22.12.2026) n'était
+  // pas traité ; les coordonnées du client supprimé y restaient.
+  // await step("leads", async () => {
+  //   const asCustomer = await updateByQuery(db, db.collection("marketplace_leads").where("customerId", "==", uid), {
+  //     customerName: DELETED_USER_LABEL,
+  //     customerPhone: "",
+  //     customerEmail: "",
+  //     message: "",
+  //     customerDeleted: true,
+  //   });
+  //   ... (suite identique pour les leads du prestataire)
+  // });
+  // Nouvelle version (28.12.2026) : coordonnées du coffre vidées comme dans le lead. Le coffre
+  // n'est pas supprimé. S'il est un jour recopié dans le lead (nouvel essai de débit après mise
+  // à jour de la carte du prestataire), il ne contient plus que le libellé « supprimé ».
   await step("leads", async () => {
     const asCustomer = await updateByQuery(db, db.collection("marketplace_leads").where("customerId", "==", uid), {
       customerName: DELETED_USER_LABEL,
@@ -2984,6 +2999,13 @@ async function deleteUserAccountData(uid, requestedBy) {
       customerEmail: "",
       message: "",
       customerDeleted: true,
+    });
+    const vaults = await updateByQuery(db, db.collection("lead_contacts").where("customerId", "==", uid), {
+      customerName: DELETED_USER_LABEL,
+      customerPhone: "",
+      customerEmail: "",
+      customerDeleted: true,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     const providerSnap = await db.collection("marketplace_leads").where("providerId", "==", uid).get();
     for (let i = 0; i < providerSnap.docs.length; i += 400) {
@@ -2998,7 +3020,8 @@ async function deleteUserAccountData(uid, requestedBy) {
       });
       await batch.commit();
     }
-    return { asCustomer, asProvider: providerSnap.size };
+    // Ancien (avant le 28.12.2026) : return { asCustomer, asProvider: providerSnap.size };
+    return { asCustomer, vaults, asProvider: providerSnap.size };
   });
 
   // 5. Avis donnés : note gardée (moyenne du service), auteur anonymisé
